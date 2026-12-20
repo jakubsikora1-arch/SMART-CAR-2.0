@@ -18,12 +18,42 @@ button:disabled{opacity:.35;cursor:not-allowed}
 
 /* ---------- top bar ---------- */
 .topbar{
+  position:relative;
   height:var(--top-h);display:grid;align-items:center;column-gap:10px;
-  grid-template-columns:auto minmax(0,1fr) auto auto auto auto;
+  grid-template-columns:auto auto minmax(0,1fr) auto auto auto auto;
   border-bottom:1px solid #142738;max-width:1800px;margin:auto;font-size:14px;
 }
 #clock{font-weight:600;white-space:nowrap}
 .brand{text-align:center;font-size:17px;letter-spacing:2px;color:var(--cyan);font-weight:900;white-space:nowrap}
+.brand-short{display:none}
+/* Trip recording toggle: grey dot = off, green pulsing dot + elapsed = on. */
+.trip-toggle{
+  display:flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  min-width:132px;height:34px;padding:0 12px;border-radius:999px;
+  border:1px solid #294458;background:#0d1b28;color:#c5d5df;
+  font-size:13px;font-weight:600;white-space:nowrap;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.trip-dot{width:9px;height:9px;border-radius:50%;background:#687989;flex:none}
+.trip-toggle[data-state="recording"]{border-color:#23785f;background:#0c2924;color:#dffbef}
+.trip-toggle[data-state="recording"] .trip-dot{background:var(--green);box-shadow:0 0 9px var(--green);animation:trip-pulse 1.4s ease-in-out infinite}
+@keyframes trip-pulse{
+  0%,100%{box-shadow:0 0 0 0 #2ddc9e55}
+  50%{box-shadow:0 0 0 6px #2ddc9e00}
+}
+.trip-dialog{
+  position:fixed;inset:0;z-index:40;display:grid;place-items:center;
+  background:#02060ab8;padding:20px;
+}
+.trip-dialog[hidden]{display:none}
+.trip-dialog-card{
+  width:min(420px,100%);background:#0a1826;border:1px solid #2a617a;border-radius:16px;
+  padding:18px;box-shadow:0 14px 44px #000c;
+}
+.trip-dialog-card strong{font-size:17px;color:var(--cyan)}
+.trip-dialog-card p{margin:10px 0 0;font-size:15px;line-height:1.5;color:#dceef7}
+.trip-dialog-actions{display:flex;gap:10px;margin-top:16px}
+.trip-dialog-actions button{flex:1;min-height:52px;border-radius:11px;font-size:16px;font-weight:700}
 .data-freshness{font-size:11px;color:#8fb4c9;white-space:nowrap}
 .data-freshness[data-state="online"]{color:var(--green)}
 .data-freshness[data-state="stale"],.data-freshness[data-state="paused"]{color:#f0b45d}
@@ -236,13 +266,16 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
 @media (orientation:landscape) and (min-width:600px){
   :root{--top-h:40px;--nav-h:56px}
   body{padding-left:clamp(14px,2vw,32px);padding-right:clamp(14px,2vw,32px)}
-  .brand{font-size:16px}
+  /* Brand exactly in the middle of the screen, whatever sits either side;
+     the record button sits left of centre (red mark), clock far left. */
+  .brand{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:16px;pointer-events:none}
+  .trip-toggle{height:30px;font-size:12px}
   #dashboard.active{gap:6px}
   .cockpit{gap:10px}
   .compass-ring{width:62px;height:62px}
   /* Microphone in the middle between the gauges (point 1), 10% smaller
      than the 62px compass. On other screens it stays in the top bar. */
-  body[data-view="dashboard"] .topbar{grid-template-columns:auto minmax(0,1fr) auto auto auto}
+  body[data-view="dashboard"] .topbar{grid-template-columns:auto auto minmax(0,1fr) auto auto auto}
   body[data-view="dashboard"] .voice-toggle{
     position:fixed;z-index:15;left:48.7%;top:41.8%;transform:translate(-50%,-50%);
     width:56px;height:56px;padding:11px;
@@ -273,8 +306,15 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
 @media (orientation:portrait){
   :root{--top-h:44px;--nav-h:92px}
   body{padding-left:12px;padding-right:12px;padding-bottom:var(--nav-h)}
-  .topbar{grid-template-columns:auto minmax(0,1fr) auto auto auto;column-gap:6px}
-  body[data-view="dashboard"] .topbar{grid-template-columns:auto minmax(0,1fr) auto auto}
+  /* Portrait bar: clock + record button on the left, short "OBD" shifted
+     right of centre, then just dot + "BLE" right next to the dim button. */
+  .topbar{grid-template-columns:auto auto minmax(0,1fr) auto auto auto;column-gap:6px}
+  body[data-view="dashboard"] .topbar{grid-template-columns:auto auto minmax(0,1fr) auto auto}
+  .brand-full{display:none}
+  .brand-short{display:inline}
+  .trip-toggle{min-width:104px;height:32px;padding:0 9px;font-size:12px;gap:6px}
+  #bleState{display:none}
+  .connection{gap:5px;padding-right:0}
   .voice-toggle{width:34px;height:34px;padding:6px}
   /* Microphone left of the tachometer (red mark), the same size as the
      54px compass. Its centre sits on the horizontal line through the

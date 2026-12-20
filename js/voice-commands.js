@@ -16,6 +16,7 @@
 //   {intent:"play_apple_music", tool:"play_apple_music", args:{query}} // query may be ""
 //   {intent:"set_consumption_view", tool:..., args:{mode:"current"|"average"|"idle"}}
 //   {intent:"set_temperature_view", tool:..., args:{mode:"coolant"|"intake"}}
+//   {intent:"start_trip_recording"|"stop_trip_recording", tool:..., args:{}}
 //   {intent:"query", tool:"get_obd_snapshot", args:{field:"speed"|"rpm"|"range"|"voltage"|"load"|"consumption"|"temperature"}}
 //   {intent:"confirm", args:{answer:true|false}}
 //   {intent:"help", args:{}}
@@ -113,6 +114,16 @@ export function parseVoiceCommand(text) {
   // --- help ---
   if (hasWord(normalized, ["pomoc", "napoved"]) || normalized.includes("co umis") || normalized.includes("jaky prikazy") || normalized.includes("jake prikazy")) {
     return result("help", null);
+  }
+
+  // --- trip recording (before radio stop: "zastav záznam" is not radio) ---
+  if (normalized.includes("zaznam") || normalized.includes("zaznamenavani")) {
+    if (hasWord(normalized, ["zastav", "vypni", "ukonc", "stopni", "prerus"])) {
+      return result("stop_trip_recording", "stop_trip_recording");
+    }
+    if (hasWord(normalized, ["spust", "zapni", "zacni", "zahaj", "start"])) {
+      return result("start_trip_recording", "start_trip_recording");
+    }
   }
 
   // --- radio stop / next / previous (before station matching) ---
@@ -228,5 +239,6 @@ export const VOICE_EXAMPLES = [
   "Pusť hudbu na Apple Music",
   "Zobraz aktuální spotřebu",
   "Ukaž průměrnou spotřebu",
+  "Spusť záznam jízdy",
   "Kolik jedu?",
 ];

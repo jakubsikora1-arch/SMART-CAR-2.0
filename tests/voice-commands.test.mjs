@@ -42,6 +42,13 @@ const cases = [
   ["Kolik jedu?", "query", { field: "speed" }],
   ["jaký je dojezd", "query", { field: "range" }],
   ["kolik je otáček", "query", { field: "rpm" }],
+  // záznam jízdy
+  ["Spusť záznam jízdy", "start_trip_recording", {}],
+  ["zapni zaznam jizdy", "start_trip_recording", {}],
+  ["začni zaznamenávání jízdy", "start_trip_recording", {}],
+  ["Zastav záznam jízdy", "stop_trip_recording", {}],
+  ["vypni zaznam", "stop_trip_recording", {}],
+  ["ukonči záznam jízdy", "stop_trip_recording", {}],
   // potvrzení a pomoc
   ["ano", "confirm", { answer: true }],
   ["ne", "confirm", { answer: false }],

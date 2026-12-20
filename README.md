@@ -42,6 +42,12 @@ Aplikace má ikonu rychloměru pro domovskou obrazovku (`icons/`, zapojenou v `m
 - Baterie a soukromí: senzory i GPS běží jen po klepnutí, na pozadí se pozastaví a po návratu obnoví; v režimu jen magnetometr GPS neběží vůbec. Poloha ani směr se nikam neposílají. Demo režim `?demo=1` ukazuje ukázkových 342° (SZ) a o žádná povolení nežádá.
 - Přesnost magnetometru v autě ovlivňuje kov a elektronika; když kompas při stání ukazuje nesmysl, pomůže kalibrace kompasu v iOS (pohyb telefonem do osmičky) a režim jen GPS.
 
+## Záznam jízdy
+- Tlačítko „Záznam jízdy“ v horní liště (v landscape vlevo od středu, v portrait v levé části lišty) spouští a ukončuje záznam; spuštění i ukončení se vždy potvrzuje v dialogu. Šedá tečka = záznam neběží, zelená pulzující tečka + běžící čas na tlačítku = záznam běží. Stejně fungují hlasové příkazy „Spusť záznam jízdy“ / „Zastav záznam jízdy“ (potvrzení ano/ne hlasem nebo tlačítkem).
+- Každou sekundu se zapíše vzorek: čas, uplynulý čas, rychlost, otáčky, teplota chladicí kapaliny a nasávaného vzduchu, spotřeba aktuální/průměrná/volnoběh, dojezd, napětí, zatížení motoru a – jen pokud už běží kompas/GPS – směr a poloha. Záznam sám o žádná nová povolení nežádá; chybějící hodnoty zůstávají prázdné. Bez připojeného adaptéru dialog před spuštěním upozorní, že hodnoty z OBD budou chybět.
+- Po ukončení se aplikace zeptá „Uložit záznam do zařízení?“. Ano uloží CSV soubor `jizda-RRRR-MM-DD-HHMM.csv` (středníky a desetinné čárky pro český Excel; na iPhonu přes sdílení do Souborů, jinak stažením), Ne záznam zahodí.
+- Záznam se průběžně zálohuje do prohlížeče (localStorage). Když se stránka během záznamu obnoví, aplikace zálohu najde a nabídne pokračování, nebo ukončení a uložení. Limit je 6 hodin (21 600 vzorků), pak se záznam sám ukončí a nabídne uložení.
+
 ## Hlasové ovládání
 - Klepnutím na mikrofon v horní liště se spustí push-to-talk poslech v češtině (`cs-CZ`); žádný always-listening. Rozpoznaný text i odpověď se ukážou v panelu, odpověď aplikace i přečte nahlas (český hlas, pokud ho systém nabízí). Poslech má timeout a na pozadí se zastaví.
 - Příkazy (fungují i bez diakritiky a v různých tvarech):
@@ -49,6 +55,7 @@ Aplikace má ikonu rychloměru pro domovskou obrazovku (`icons/`, zapojenou v `m
   - Rádio: „Pusť rádio Spin“, „Spusť Evropu 2“, „Nalaď Radiožurnál“, „Přepni na Frekvenci 1“, „Další/předchozí stanice“, „Vypni rádio“.
   - Apple Music: „Pusť Apple Music“, „Spusť hudbu“, „Pusť Kabát na Apple Music“ – otevře Apple Music, resp. vyhledávání daného dotazu v ní. Přímé přehrávání konkrétní skladby z webu bez MusicKit vývojářského tokenu a autorizace uživatele nejde, proto přehrávání potvrzuješ v aplikaci Apple Music.
   - Spotřeba a teplota: „Zobraz aktuální spotřebu“, „Ukaž průměrnou spotřebu“, „Spotřeba při volnoběhu“, „Zobraz teplotu chladicí kapaliny / nasávaného vzduchu“ – přepne zobrazení na daný režim (ne jen cyklicky), vrátí se na dashboard a hodnotu přečte.
+  - Záznam jízdy: „Spusť záznam jízdy“, „Zastav záznam jízdy“ – projde stejným potvrzovacím dialogem jako tlačítko.
   - Dotazy: „Kolik jedu?“, „Jaký je dojezd?“, „Kolik je otáček?“, „Co umíš?“.
 - Bezpečnost: hlasem nejde mazat DTC ani dělat jiné nevratné akce; navigace se vždy potvrzuje; nerozpoznaný příkaz nic nespustí a nabídne příklady.
 - Omezení rozpoznávání řeči: Web Speech API (`SpeechRecognition`) na iOS podporuje novější Safari, v Bluefy WebView nemusí být dostupné vůbec a i tam, kde je, může vyžadovat povolení mikrofonu a síť. Když rozpoznávání chybí nebo selže, tlačítko mikrofonu není mrtvé – otevře panel s textovým vstupem, kam příkaz napíšeš nebo nadiktuješ mikrofonem na klávesnici; parser je stejný.

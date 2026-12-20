@@ -1,6 +1,7 @@
 import {BleTransport} from "./bluetooth.js";
 import {PID,hexPid,parsePidResponse,parseSupportedPids,decodeDtc} from "./obd-parser.js";
 import {parseVoiceCommand,VOICE_EXAMPLES} from "./voice-commands.js";
+import {createTrip,addSample,buildCsv,csvFilename,formatElapsed,serializeTrip,deserializeTrip,tripSummary} from "./trip-recorder.js";
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ble=new BleTransport(log);let elm=null,supported=new Set(),values={},pollTimer=null,pollBusy=false,actionBusy=false,pollCycles=0,optionalCursor=0,tempMode=0,consMode=0,currentStation=-1,pageSuspended=document.hidden,lastDataAt=0;
 const averageSamples=[],sampleKeys=Object.keys(PID);
@@ -18,8 +19,8 @@ const CONS_MODES=["current","average","idle"];
 function consumptionValue(mode=consMode){const fuel=fuelConsumption();return mode===0?fuel.current:mode===1?(averageSamples.length?averageSamples.reduce((a,b)=>a+b,0)/averageSamples.length:null):fuel.lph}
 function render(){const v=values;setGauge("rpm",v.rpm,8000);setGauge("speed",v.speed,220);$("rpmDigital").textContent=Number.isFinite(v.rpm)?fmt(v.rpm/1000,1):"—";$("speedDigital").textContent=Number.isFinite(v.speed)?fmt(v.speed):"—";$("rpmValue").innerHTML=Number.isFinite(v.rpm)?fmt(v.rpm)+" <small>RPM</small>":"— <small>RPM</small>";$("speedValue").innerHTML=Number.isFinite(v.speed)?fmt(v.speed)+" <small>km/h</small>":"— <small>km/h</small>";const temp=tempMode===0?v.coolant:v.intake;$("tempTitle").textContent=tempMode===0?"Chladicí kapalina":"Nasávaný vzduch";$("tempValue").textContent=Number.isFinite(temp)?fmt(temp)+" °C":"— °C";const shown=consumptionValue();$("consTitle").textContent=["Spotřeba – aktuální","Spotřeba – průměrná","Spotřeba – volnoběh"][consMode];$("consValue").innerHTML=Number.isFinite(shown)?fmt(shown,1)+` <small>${consMode===2?"l/h":"l/100 km"}</small>`:`— <small>${consMode===2?"l/h":"l/100 km"}</small>`;$("voltageValue").textContent=Number.isFinite(v.voltage)?fmt(v.voltage,1)+" V":"— V";$("loadValue").textContent=Number.isFinite(v.load)?fmt(v.load)+" %":"— %";$("rangeValue").textContent=Number.isFinite(v.fuel)?fmt(v.fuel*4.8)+" km":"— km"}
 $("tempToggle").addEventListener("click",()=>{tempMode=1-tempMode;render()});$("consumptionToggle").addEventListener("click",()=>{consMode=(consMode+1)%3;render()});
-function setConnection(online,name="ELM327 BLE"){$("bleButton").classList.toggle("connected",online);$("bleLabel").textContent=online?(name||"BLE připojeno"):"BLE odpojeno";$("diagState").textContent=online?"Adaptér připojen":"Adaptér není připojen";$("readDtc").disabled=!online;$("clearDtc").disabled=!online;if(!online){values={};supported.clear();render();renderLive()}}
-function supportStatus(){const ok=!!(isSecureContext&&navigator.bluetooth?.requestDevice);$("bleLabel").textContent=ok?"BLE odpojeno":"BLE nedostupné";$("bleButton").title=ok?"Připojit ELM327 přes Bluefy":"Web Bluetooth není dostupné v tomto prohlížeči"}
+function setConnection(online,name="ELM327 BLE"){$("bleButton").classList.toggle("connected",online);$("bleLabel").textContent="BLE";$("bleState").textContent=online?(name||"připojeno"):"odpojeno";$("bleButton").title=online?"BLE připojeno – klepnutím odpojit":"Připojit ELM327 přes Bluefy";$("diagState").textContent=online?"Adaptér připojen":"Adaptér není připojen";$("readDtc").disabled=!online;$("clearDtc").disabled=!online;if(!online){values={};supported.clear();render();renderLive()}}
+function supportStatus(){const ok=!!(isSecureContext&&navigator.bluetooth?.requestDevice);$("bleLabel").textContent="BLE";$("bleState").textContent=ok?"odpojeno":"nedostupné";$("bleButton").title=ok?"Připojit ELM327 přes Bluefy":"Web Bluetooth není dostupné v tomto prohlížeči"}
 function setValue(key,value){if(Number.isFinite(value)){values[key]=value;lastDataAt=Date.now();updateFreshness()}}
 function updateFreshness(){compassTick();if(demoMode)return;const el=document.getElementById("dataFreshness");if(!el)return;const age=lastDataAt?Math.floor((Date.now()-lastDataAt)/1000):Infinity;el.textContent=pageSuspended?"Aplikace na pozadí":!elm?"OBD odpojeno":age>8?"Čekám na data":"Data aktuální";el.dataset.state=pageSuspended?"paused":!elm?"offline":age>8?"stale":"online"}
 async function queryPid(key){const p=PID[key],raw=await elm.command(hexPid(p.id)),bytes=parsePidResponse(raw,p.id),required=[0x0C,0x10,0x42,0x5E].includes(p.id)?2:1;if(!bytes||bytes.length<required)return null;const value=p.decode(bytes);return Number.isFinite(value)?value:null}
@@ -200,7 +201,7 @@ const compass={
  orientationState:"idle",orientationGranted:false,orientationListening:false,absoluteSeenAt:0,
  gpsState:"idle",watchId:null,
  magRawHeading:null,magHeading:null,magAt:0,magAccuracy:null,
- gpsHeading:null,gpsAt:0,gpsSpeed:null,
+ gpsHeading:null,gpsAt:0,gpsSpeed:null,latitude:null,longitude:null,
  displayHeading:null,targetHeading:null,source:null,stale:false,
  lastSmoothAt:0,lastRenderAt:0,lastLearnAt:0,offsetSavedAt:0,
  offset:(()=>{try{const v=Number(localStorage.getItem("obd-smart-compass-offset"));return Number.isFinite(v)?v:0}catch{return 0}})(),
@@ -379,6 +380,10 @@ function onGpsPosition(position){
  if(demoMode||!compass.started||compass.paused)return;
  const coords=position?.coords||{};
  compass.gpsSpeed=Number.isFinite(coords.speed)?coords.speed:null;
+ // Kept only so a trip recording can include position when GPS already
+ // runs for the compass; recording itself never asks for location.
+ compass.latitude=Number.isFinite(coords.latitude)?coords.latitude:null;
+ compass.longitude=Number.isFinite(coords.longitude)?coords.longitude:null;
  if(Number.isFinite(coords.heading)){
   compass.gpsHeading=normalizeHeading(coords.heading);
   compass.gpsAt=Date.now();
@@ -566,6 +571,171 @@ function obdSnapshot(){
   fuelSource:fuel.source||null,dataAgeMs:lastDataAt?Date.now()-lastDataAt:null,
  };
 }
+// Trip recording: 1 sample/second from the OBD snapshot, grey dot = off,
+// green pulsing dot + elapsed time = recording. Start/stop always ask in
+// the dialog (button and voice alike); stopping then asks whether to save
+// the CSV to the device. A localStorage backup (every 5 samples) means a
+// page reload mid-trip offers to continue or save instead of losing data.
+// Compass heading / GPS position are included only when already available
+// - recording never triggers new permission prompts.
+const TRIP_BACKUP_KEY="obd-smart-trip-recording";
+let trip=null,tripTimer=null,tripBackupBroken=false,tripDialogResolve=null,tripBusy=false;
+function tripDialog(title,text){
+ return new Promise(resolve=>{
+  if(tripDialogResolve)tripDialogResolve(false);
+  tripDialogResolve=resolve;
+  $("tripDialogTitle").textContent=title;
+  $("tripDialogText").textContent=text;
+  $("tripDialog").hidden=false;
+ });
+}
+function answerTripDialog(answer){
+ if(!tripDialogResolve)return false;
+ const resolve=tripDialogResolve;
+ tripDialogResolve=null;
+ $("tripDialog").hidden=true;
+ resolve(answer);
+ return true;
+}
+$("tripYes").addEventListener("click",()=>answerTripDialog(true));
+$("tripNo").addEventListener("click",()=>answerTripDialog(false));
+function updateTripButton(){
+ const button=$("tripButton");if(!button)return;
+ const recording=!!trip;
+ button.dataset.state=recording?"recording":"off";
+ button.setAttribute("aria-pressed",String(recording));
+ button.setAttribute("aria-label",recording?"Záznam jízdy běží – klepnutím ukončit":"Záznam jízdy – klepnutím spustit");
+ button.title=recording?"Záznam jízdy běží – klepnutím ukončit":"Záznam jízdy";
+ $("tripLabel").textContent=recording?formatElapsed(Date.now()-trip.startedAt):"Záznam jízdy";
+}
+function tripSnapshot(){
+ return{
+  ...obdSnapshot(),
+  headingDeg:demoMode?342:(compass.started&&Number.isFinite(compass.displayHeading)?Math.round(compass.displayHeading):null),
+  latitude:compass.latitude,longitude:compass.longitude,
+ };
+}
+function backupTrip(){
+ if(!trip||tripBackupBroken)return;
+ try{localStorage.setItem(TRIP_BACKUP_KEY,serializeTrip(trip))}
+ catch(error){
+  tripBackupBroken=true;
+  log("Záloha záznamu jízdy do localStorage selhala: "+error.message);
+ }
+}
+function clearTripBackup(){
+ try{localStorage.removeItem(TRIP_BACKUP_KEY)}catch{/* private mode */}
+}
+function sampleTrip(){
+ if(!trip)return;
+ if(!addSample(trip,tripSnapshot())){
+  toast("Záznam dosáhl limitu 6 hodin a ukončuje se.");
+  void requestTripToggle("limit",true);
+  return;
+ }
+ if(trip.samples.length%5===0)backupTrip();
+ updateTripButton();
+}
+function startTripRecording(resumedTrip=null){
+ trip=resumedTrip||createTrip();
+ tripBackupBroken=false;
+ clearInterval(tripTimer);
+ sampleTrip();
+ backupTrip();
+ tripTimer=setInterval(sampleTrip,1000);
+ updateTripButton();
+}
+async function saveTripCsv(finished){
+ const name=csvFilename(finished.startedAt);
+ const file=new File([buildCsv(finished)],name,{type:"text/csv;charset=utf-8"});
+ if(typeof navigator.canShare==="function"&&navigator.canShare({files:[file]})){
+  try{
+   await navigator.share({files:[file],title:"Záznam jízdy"});
+   return true;
+  }catch(error){
+   if(error?.name==="AbortError")return false;
+   log("Sdílení záznamu selhalo, stahuji soubor: "+error.message);
+  }
+ }
+ const url=URL.createObjectURL(file);
+ const link=document.createElement("a");
+ link.href=url;link.download=name;
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),4000);
+ return true;
+}
+async function finishTrip(finished){
+ const summary=tripSummary(finished,finished.samples.at(-1)?.t);
+ const save=await tripDialog("Uložit záznam do zařízení?",
+  `Záznam trval ${formatElapsed(summary.durationMs)} a má ${summary.sampleCount} vzorků. `
+  +"Ano = uložit CSV soubor do zařízení. Ne = záznam zahodit a smazat.");
+ if(save){
+  if(await saveTripCsv(finished)){
+   clearTripBackup();
+   toast(`Záznam uložen (${formatElapsed(summary.durationMs)}, ${summary.sampleCount} vzorků).`);
+   return;
+  }
+  toast("Uložení zrušeno – záznam zůstává zálohovaný v aplikaci a nabídnu ho po dalším spuštění.");
+  return;
+ }
+ clearTripBackup();
+ toast("Záznam zahozen.");
+}
+async function requestTripToggle(source="button",skipConfirm=false){
+ if(tripBusy)return"Záznam jízdy právě řeším, chvíli počkej.";
+ tripBusy=true;
+ try{
+  if(trip){
+   const summary=tripSummary(trip);
+   const yes=skipConfirm||await tripDialog("Ukončit záznam jízdy?",
+    `Záznam běží ${formatElapsed(summary.durationMs)} (${summary.sampleCount} vzorků).`);
+   if(!yes)return"Záznam běží dál.";
+   clearInterval(tripTimer);tripTimer=null;
+   addSample(trip,tripSnapshot());
+   const finished=trip;trip=null;updateTripButton();
+   await finishTrip(finished);
+   return"Záznam jízdy ukončen.";
+  }
+  const warning=!elm&&!demoMode
+   ?" Adaptér není připojený, hodnoty z OBD budou v záznamu chybět.":"";
+  const yes=await tripDialog("Spustit záznam jízdy?",
+   `Hodnoty z OBD se budou zapisovat každou sekundu.${warning}`);
+  if(!yes)return"Záznam nespouštím.";
+  startTripRecording();
+  toast("Záznam jízdy běží.");
+  return"Záznam jízdy spuštěn.";
+ }finally{
+  tripBusy=false;updateTripButton();
+ }
+}
+$("tripButton").addEventListener("click",()=>void requestTripToggle());
+async function restoreTripBackup(){
+ let saved=null;
+ try{saved=deserializeTrip(localStorage.getItem(TRIP_BACKUP_KEY)||"")}catch{/* private mode */}
+ if(!saved||trip)return;
+ const summary=tripSummary(saved,saved.samples.at(-1)?.t);
+ tripBusy=true;
+ try{
+  const resume=await tripDialog("Nedokončený záznam jízdy",
+   `Našel jsem zálohu záznamu (${formatElapsed(summary.durationMs)}, ${summary.sampleCount} vzorků) `
+   +"– aplikace se mezitím obnovila. Pokračovat v záznamu? "
+   +"Ne = záznam ukončit a rozhodnout o uložení.");
+  if(resume){
+   startTripRecording(saved);
+   toast("Záznam jízdy pokračuje.");
+   return;
+  }
+  await finishTrip(saved);
+ }finally{
+  tripBusy=false;updateTripButton();
+ }
+}
+updateTripButton();
+window.OBDSmartTrip={
+ toggle:requestTripToggle,
+ state:()=>({recording:!!trip,...(trip?tripSummary(trip):{durationMs:0,sampleCount:0})}),
+ csv:()=>trip?buildCsv(trip):null,
+};
 const CONS_LABELS={current:"aktuální spotřeba",average:"průměrná spotřeba",idle:"spotřeba při volnoběhu"};
 function consumptionAnswer(mode){
  const index=CONS_MODES.indexOf(mode),value=consumptionValue(index);
@@ -634,6 +804,16 @@ const voiceTools={
    ?`${label[0].toUpperCase()+label.slice(1)} je ${fmt(value)} stupňů.`
    :`Zobrazuji ${label}, ale zatím nemám data z auta.`;
  },
+ start_trip_recording(){
+  if(trip)return"Záznam jízdy už běží.";
+  void requestTripToggle("voice");
+  return"Potvrď prosím spuštění záznamu jízdy.";
+ },
+ stop_trip_recording(){
+  if(!trip)return"Záznam jízdy neběží.";
+  void requestTripToggle("voice");
+  return"Potvrď prosím ukončení záznamu jízdy.";
+ },
  get_obd_snapshot({field,mode}={}){
   const snap=obdSnapshot();
   const noData="Zatím nemám data z auta, připoj adaptér.";
@@ -653,6 +833,15 @@ function executeVoiceCommand(text){
  const parsed=parseVoiceCommand(text);
  voicePanelOpen(true);
  voiceUi("processing","Zpracovávám…",`„${parsed.raw}“`);
+ // An open trip-recording dialog swallows yes/no first (same confirmation
+ // as the button, just answered by voice).
+ if(tripDialogResolve&&parsed.intent==="confirm"){
+  answerTripDialog(parsed.args.answer);
+  const reply=parsed.args.answer?"Dobře.":"Dobře, nechávám to být.";
+  voiceReply(reply);
+  voiceUi(voice.listening?"listening":"ready","Hlasové ovládání");
+  return{parsed,reply};
+ }
  // A pending navigation confirmation swallows yes/no first.
  if(voice.pendingConfirm){
   if(parsed.intent==="confirm"){
@@ -672,7 +861,7 @@ function executeVoiceCommand(text){
  }
  let reply;
  if(parsed.intent==="help"){
-  reply="Umím navigaci, rádio, Apple Music a přepínání spotřeby. Třeba: "+VOICE_EXAMPLES.slice(0,3).join("; ")+".";
+  reply="Umím navigaci, rádio, Apple Music, přepínání spotřeby a záznam jízdy. Třeba: "+VOICE_EXAMPLES.slice(0,3).join("; ")+".";
  }else if(parsed.intent==="confirm"){
   reply="Teď na nic nečekám. Řekni třeba: pusť rádio Spin.";
  }else if(parsed.tool&&voiceTools[parsed.tool]){
@@ -814,8 +1003,9 @@ document.querySelectorAll(".bottom-nav button").forEach(b=>b.addEventListener("c
 if(!document.getElementById("dataFreshness")){const freshness=document.createElement("span");freshness.id="dataFreshness";freshness.className="data-freshness";freshness.textContent="OBD odpojeno";document.querySelector(".topbar").append(freshness)}clock();setInterval(clock,10000);setInterval(updateFreshness,1000);render();renderLive();supportStatus();void setScreenDim(document.querySelector(".view.active")?.id==="dashboard");updateFreshness();renderCompass(true);if(demoMode){
  Object.assign(values,{rpm:3000,speed:80,coolant:85,intake:24,fuelRate:5.44,voltage:14.2,load:32,fuel:100});
  averageSamples.push(6.2,6.2);lastDataAt=Date.now();
- renderCompass(true);$("bleLabel").textContent="Demo data";
+ renderCompass(true);$("bleLabel").textContent="BLE";$("bleState").textContent="demo";$("bleButton").classList.add("connected");
  const el=document.getElementById("dataFreshness");if(el){el.textContent="Demo režim";el.dataset.state="online"}
  render();renderLive();
 }
+void restoreTripBackup();
 if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(e=>log("Service worker: "+e.message));
