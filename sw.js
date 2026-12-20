@@ -1,7 +1,7 @@
 // App-shell cache only. Audio streams and any cross-origin or Range request
 // must go straight to the network - intercepting a live stream (and trying
 // to cache it) breaks radio playback.
-const CACHE = "obd-smart-v8";
+const CACHE = "obd-smart-v9";
 const FILES = [
   "./", "./index.html", "./manifest.json", "./css/app.css",
   "./js/app.js", "./js/bluetooth.js", "./js/elm327.js", "./js/obd-parser.js", "./js/voice-commands.js", "./js/trip-recorder.js",

@@ -972,30 +972,66 @@ if(!voice.supported){
 // Exposed for a future LLM/MCP bridge and for automated tests: the same
 // parser + tool registry the microphone button uses.
 window.OBDSmartVoice={parse:parseVoiceCommand,execute:executeVoiceCommand,tools:voiceTools,snapshot:obdSnapshot};
-// Portrait dashboard: microphone (left) and compass (right) share one
-// horizontal line through the middle of the gap between the gauges.
-// The exact Y depends on the viewport, so measure the gauge boxes and
-// hand the centre to CSS as custom properties.
-function alignPortraitControls(){
- if(!matchMedia("(orientation: portrait)").matches||document.body.dataset.view!=="dashboard")return;
+// Dashboard compass/microphone alignment, measured from the real gauge
+// boxes and handed to CSS as custom properties (both controls are fixed
+// and share the same variable, so they cannot drift apart):
+// - portrait: microphone (left) and compass (right) share one horizontal
+//   line through the middle of the gap between the gauges;
+// - landscape: compass (top) and microphone (below it) share one vertical
+//   axis through the middle of the gap between the gauges.
+function alignControls(){
+ if(document.body.dataset.view!=="dashboard")return;
  const speed=document.querySelector(".speed-card .gauge")?.getBoundingClientRect();
  const rpm=document.querySelector(".rpm-card .gauge")?.getBoundingClientRect();
  const cockpit=document.querySelector(".cockpit")?.getBoundingClientRect();
- if(!speed||!rpm||!cockpit||!speed.height||!rpm.height)return;
- const gapCenter=(speed.bottom+rpm.top)/2;
- document.documentElement.style.setProperty("--portrait-gap-center",gapCenter+"px");
- document.documentElement.style.setProperty("--portrait-compass-top",(gapCenter-cockpit.top)+"px");
+ if(!speed||!rpm||!cockpit||!speed.height||!rpm.height||!cockpit.height)return;
+ const root=document.documentElement.style;
+ if(matchMedia("(orientation: portrait)").matches){
+  const gapCenter=(speed.bottom+rpm.top)/2;
+  root.setProperty("--portrait-gap-center",gapCenter+"px");
+  root.setProperty("--portrait-compass-right",Math.max(2,innerWidth-cockpit.right+2)+"px");
+ }else if(matchMedia("(orientation: landscape) and (min-width: 600px)").matches){
+  const axisX=(rpm.right+speed.left)/2;
+  const compassH=document.getElementById("compassButton")?.getBoundingClientRect().height||62;
+  root.setProperty("--landscape-axis-x",axisX+"px");
+  root.setProperty("--landscape-compass-top",(cockpit.top+cockpit.height*.04+compassH/2)+"px");
+ }
 }
-window.addEventListener("resize",()=>requestAnimationFrame(alignPortraitControls));
-window.addEventListener("orientationchange",()=>requestAnimationFrame(alignPortraitControls));
-window.visualViewport?.addEventListener("resize",()=>requestAnimationFrame(alignPortraitControls));
-requestAnimationFrame(alignPortraitControls);
+let alignQueued=false;
+function scheduleAlign(){
+ if(alignQueued)return;
+ alignQueued=true;
+ requestAnimationFrame(()=>{alignQueued=false;alignControls();requestAnimationFrame(alignControls)});
+}
+// Align synchronously first (no visible jump), then keep re-measuring
+// whenever the layout can settle or change: load, fonts, resize,
+// rotation (iOS reports the old size first, hence the delayed retries),
+// Safari toolbar (visualViewport), returning to the page/dashboard and
+// compass state changes.
+alignControls();
+scheduleAlign();
+window.addEventListener("load",()=>{scheduleAlign();setTimeout(scheduleAlign,250)});
+document.fonts?.ready?.then(scheduleAlign).catch(()=>{});
+window.addEventListener("resize",scheduleAlign);
+window.addEventListener("orientationchange",()=>{scheduleAlign();setTimeout(scheduleAlign,120);setTimeout(scheduleAlign,350)});
+window.visualViewport?.addEventListener("resize",scheduleAlign);
+window.addEventListener("pageshow",scheduleAlign);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleAlign()});
+if(window.ResizeObserver){
+ const alignObserver=new ResizeObserver(scheduleAlign);
+ for(const el of document.querySelectorAll(".cockpit,.speed-card,.rpm-card"))alignObserver.observe(el);
+}
+if(window.MutationObserver){
+ const compassButton=document.getElementById("compassButton");
+ if(compassButton)new MutationObserver(scheduleAlign)
+  .observe(compassButton,{attributes:true,attributeFilter:["data-state","data-source"]});
+}
 function setView(id){
  document.body.dataset.view=id;
  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===id));
  document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("selected",b.dataset.view===id));
  if(id==="diagnostics")renderLive();
- if(id==="dashboard")requestAnimationFrame(alignPortraitControls);
+ if(id==="dashboard"){alignControls();scheduleAlign()}
  // Dashboard keeps the display awake; other sections restore normal auto-dimming.
  void setScreenDim(id==="dashboard");
 }

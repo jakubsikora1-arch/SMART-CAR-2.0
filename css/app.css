@@ -264,7 +264,7 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
 
 /* ---------- landscape: gauges as large as height allows, one compact data row ---------- */
 @media (orientation:landscape) and (min-width:600px){
-  :root{--top-h:40px;--nav-h:56px}
+  :root{--top-h:40px;--nav-h:56px;--landscape-compass-size:62px}
   body{padding-left:clamp(14px,2vw,32px);padding-right:clamp(14px,2vw,32px)}
   /* Brand exactly in the middle of the screen, whatever sits either side;
      the record button sits left of centre (red mark), clock far left. */
@@ -272,13 +272,22 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .trip-toggle{height:30px;font-size:12px}
   #dashboard.active{gap:6px}
   .cockpit{gap:10px}
-  .compass-ring{width:62px;height:62px}
-  /* Microphone in the middle between the gauges (point 1), 10% smaller
-     than the 62px compass. On other screens it stays in the top bar. */
+  .compass-ring{width:var(--landscape-compass-size);height:var(--landscape-compass-size)}
+  /* Compass and microphone share one vertical axis through the middle
+     of the gap between the gauges (JS-measured, so safe-area insets or
+     body padding cannot pull them apart; 50% is the fallback). Both are
+     fixed, so page scroll / Safari toolbar moves cannot separate them.
+     The microphone sits below the compass at 41.8% height and is exactly
+     10% smaller. On other screens it stays in the top bar. */
+  body[data-view="dashboard"] .center-status{
+    position:fixed;z-index:15;left:var(--landscape-axis-x,50%);
+    top:var(--landscape-compass-top,calc(env(safe-area-inset-top) + var(--top-h) + 44px));
+    transform:translate(-50%,-50%);
+  }
   body[data-view="dashboard"] .topbar{grid-template-columns:auto auto minmax(0,1fr) auto auto auto}
   body[data-view="dashboard"] .voice-toggle{
-    position:fixed;z-index:15;left:48.7%;top:41.8%;transform:translate(-50%,-50%);
-    width:56px;height:56px;padding:11px;
+    position:fixed;z-index:15;left:var(--landscape-axis-x,50%);top:41.8%;transform:translate(-50%,-50%);
+    width:calc(var(--landscape-compass-size)*.9);height:calc(var(--landscape-compass-size)*.9);padding:11px;
   }
   #heading{font-size:14px}
   #headingCardinal{font-size:11px}
@@ -304,7 +313,7 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
 
 /* ---------- portrait: big speedometer, smaller tachometer below, minimal data ---------- */
 @media (orientation:portrait){
-  :root{--top-h:44px;--nav-h:92px}
+  :root{--top-h:44px;--nav-h:92px;--portrait-control-size:54px}
   body{padding-left:12px;padding-right:12px;padding-bottom:var(--nav-h)}
   /* Portrait bar: clock + record button on the left, short "OBD" shifted
      right of centre, then just dot + "BLE" right next to the dim button. */
@@ -323,7 +332,7 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
      same line. On other screens it stays in the top bar. */
   body[data-view="dashboard"] .voice-toggle{
     position:fixed;z-index:15;left:13%;top:var(--portrait-gap-center,40.96%);transform:translate(-50%,-50%);
-    width:54px;height:54px;padding:12px;
+    width:var(--portrait-control-size);height:var(--portrait-control-size);padding:12px;
   }
   .voice-panel{bottom:calc(var(--nav-h) + 8px)}
   #toast{bottom:calc(var(--nav-h) + 8px)}
@@ -339,10 +348,15 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .rpm-card{order:2}
   .gauge{max-width:94vw}
   /* Compass right of the tachometer (green mark), clear of the speedometer.
-     Centre aligned with the microphone on the gap-centre line (JS-measured,
-     relative to the cockpit; the % fallback is the row boundary). */
-  .center-status{left:auto;right:2px;top:var(--portrait-compass-top,57.45%);transform:translateY(-50%)}
-  .compass-ring{width:54px;height:54px;border-width:2px}
+     Fixed like the microphone and driven by the same JS-measured
+     gap-centre variable, so scroll / Safari toolbar moves and safe-area
+     insets cannot pull the two centres off the shared line. Same size
+     variable as the microphone, so the sizes can never drift apart. */
+  .center-status{
+    position:fixed;z-index:15;left:auto;right:var(--portrait-compass-right,14px);
+    top:var(--portrait-gap-center,40.96%);transform:translateY(-50%);
+  }
+  .compass-ring{width:var(--portrait-control-size);height:var(--portrait-control-size);border-width:2px}
   #heading{font-size:12px}
   #headingCardinal{font-size:10px}
   #compassSource{font-size:6px}
