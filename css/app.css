@@ -276,11 +276,14 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .topbar{grid-template-columns:auto minmax(0,1fr) auto auto auto;column-gap:6px}
   body[data-view="dashboard"] .topbar{grid-template-columns:auto minmax(0,1fr) auto auto}
   .voice-toggle{width:34px;height:34px;padding:6px}
-  /* Microphone left of the tachometer (red mark), 10% smaller than the
-     54px compass. On other screens it stays in the top bar. */
+  /* Microphone left of the tachometer (red mark), the same size as the
+     54px compass. Its centre sits on the horizontal line through the
+     middle of the gap between the gauges (measured in JS, since the
+     exact Y depends on the viewport); the compass centre is on the
+     same line. On other screens it stays in the top bar. */
   body[data-view="dashboard"] .voice-toggle{
-    position:fixed;z-index:15;left:13%;top:46.5%;transform:translate(-50%,-50%);
-    width:49px;height:49px;padding:10px;
+    position:fixed;z-index:15;left:13%;top:var(--portrait-gap-center,40.96%);transform:translate(-50%,-50%);
+    width:54px;height:54px;padding:12px;
   }
   .voice-panel{bottom:calc(var(--nav-h) + 8px)}
   #toast{bottom:calc(var(--nav-h) + 8px)}
@@ -295,8 +298,10 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .speed-card{order:1}
   .rpm-card{order:2}
   .gauge{max-width:94vw}
-  /* Compass right of the tachometer (green mark), clear of the speedometer. */
-  .center-status{left:auto;right:2px;top:57%;transform:translateY(-50%)}
+  /* Compass right of the tachometer (green mark), clear of the speedometer.
+     Centre aligned with the microphone on the gap-centre line (JS-measured,
+     relative to the cockpit; the % fallback is the row boundary). */
+  .center-status{left:auto;right:2px;top:var(--portrait-compass-top,57.45%);transform:translateY(-50%)}
   .compass-ring{width:54px;height:54px;border-width:2px}
   #heading{font-size:12px}
   #headingCardinal{font-size:10px}

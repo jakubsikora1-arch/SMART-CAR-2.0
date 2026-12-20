@@ -783,11 +783,30 @@ if(!voice.supported){
 // Exposed for a future LLM/MCP bridge and for automated tests: the same
 // parser + tool registry the microphone button uses.
 window.OBDSmartVoice={parse:parseVoiceCommand,execute:executeVoiceCommand,tools:voiceTools,snapshot:obdSnapshot};
+// Portrait dashboard: microphone (left) and compass (right) share one
+// horizontal line through the middle of the gap between the gauges.
+// The exact Y depends on the viewport, so measure the gauge boxes and
+// hand the centre to CSS as custom properties.
+function alignPortraitControls(){
+ if(!matchMedia("(orientation: portrait)").matches||document.body.dataset.view!=="dashboard")return;
+ const speed=document.querySelector(".speed-card .gauge")?.getBoundingClientRect();
+ const rpm=document.querySelector(".rpm-card .gauge")?.getBoundingClientRect();
+ const cockpit=document.querySelector(".cockpit")?.getBoundingClientRect();
+ if(!speed||!rpm||!cockpit||!speed.height||!rpm.height)return;
+ const gapCenter=(speed.bottom+rpm.top)/2;
+ document.documentElement.style.setProperty("--portrait-gap-center",gapCenter+"px");
+ document.documentElement.style.setProperty("--portrait-compass-top",(gapCenter-cockpit.top)+"px");
+}
+window.addEventListener("resize",()=>requestAnimationFrame(alignPortraitControls));
+window.addEventListener("orientationchange",()=>requestAnimationFrame(alignPortraitControls));
+window.visualViewport?.addEventListener("resize",()=>requestAnimationFrame(alignPortraitControls));
+requestAnimationFrame(alignPortraitControls);
 function setView(id){
  document.body.dataset.view=id;
  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===id));
  document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("selected",b.dataset.view===id));
  if(id==="diagnostics")renderLive();
+ if(id==="dashboard")requestAnimationFrame(alignPortraitControls);
  // Dashboard keeps the display awake; other sections restore normal auto-dimming.
  void setScreenDim(id==="dashboard");
 }
