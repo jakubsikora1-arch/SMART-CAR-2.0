@@ -102,8 +102,9 @@ ukládají pro `get_trip_stats` a pro Drobka.
 ### Bezpečnostní hranice
 
 - **Mazání DTC (Mode 04) není MCP nástroj.** AI ho nesmí provést sama;
-  maximálně doporučí, a vymazání vždy potvrzuje Jakub ručně v Diagnostice,
-  při stojícím autě.
+  maximálně doporučí, a vymazání vždy potvrzuje Jakub ručně v Diagnostice.
+  Podmínka mazání jen při stojícím autě neplatí (zrušena Jakubem
+  2026-12-20); potvrzení zůstává.
 - Žádný nástroj neovládá auto (žádné zápisy do ECU, žádné ovládání
   klimatizace apod.). AI jen čte a radí.
 - Token zařízení lze kdykoli zneplatnit; Worker má rate-limit a strop
