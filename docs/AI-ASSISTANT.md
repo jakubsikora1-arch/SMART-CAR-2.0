@@ -1,9 +1,49 @@
 # AI asistent a MCP v SMART-CAR – návrh zapojení
 
-Cíl: hlasový asistent v autě, který rozumí živým OBD datům („Proč mi svítí
-kontrolka?“, „Kolik mi zbývá dojezdu při téhle spotřebě?“, „Je teplota
-chladicí kapaliny v normě?“) a osobní agent mimo auto, který z logů jízd
-dělá souhrny a pomáhá s vývojem aplikace.
+Hlavní účel asistenta je **hlasové ovládání funkcí aplikace za jízdy**:
+zadání a vyhledání adresy pro navigaci, spuštění konkrétní rozhlasové
+stanice, spuštění hudby na Apple Music a přepínání zobrazení spotřeby
+(„zobraz aktuální spotřebu“). Vedle toho má rozumět živým OBD datům
+(„Kolik mi zbývá dojezdu při téhle spotřebě?“) a osobní agent mimo auto
+z logů jízd dělá souhrny a pomáhá s vývojem aplikace.
+
+## Dvě vrstvy: lokální parser hned, LLM později
+
+**Vrstva 1 – lokální parser příkazů (hotová, funguje bez klíče).**
+Tlačítko mikrofonu v appce: push-to-talk rozpoznávání řeči v češtině
+(Web Speech API, `cs-CZ`), deterministický parser českých příkazů
+(`js/voice-commands.js`, testy v `tests/voice-commands.test.mjs`) a
+registr nástrojů v `js/app.js`, které příkazy vykonávají. Odpovědi čte
+`speechSynthesis`. Žádný backend, žádný API klíč, žádné náklady; kde
+prohlížeč rozpoznávání řeči neumí (možné v Bluefy WebView), funguje
+stejný parser nad textem nadiktovaným klávesnicí. Parser rozumí jen
+známým formulacím – to je záměr: za jízdy má být chování předvídatelné.
+
+**Vrstva 2 – LLM přes proxy pro volné formulace (návrh níže).**
+Když parser příkaz nerozpozná, pošle se přepis přes Cloudflare Worker
+na LLM (ChatGPT), které si vybere ze **stejných nástrojů** jako lokální
+parser a vrátí volání nástroje + krátkou odpověď. LLM tedy nikdy
+neovládá appku přímo – jen vybírá z povolených akcí se stejnými
+bezpečnostními hranicemi (potvrzení navigace, žádné mazání DTC).
+
+### Nástroje, které obě vrstvy sdílejí
+
+| Nástroj | Argumenty | Co dělá |
+|---|---|---|
+| `navigate_to` | `destination` | vyplní cíl, zeptá se na potvrzení a spustí navigaci v Apple Maps |
+| `play_radio` | `station` (název, nebo `null` = poslední/první) | spustí internetové rádio |
+| `stop_radio`, `next_station`, `previous_station` | – | ovládání rádia |
+| `play_apple_music` | `query` (může být prázdný) | otevře Apple Music, resp. vyhledávání dotazu v ní (bez MusicKit tokenu nejde přehrávání spustit přímo z webu) |
+| `set_consumption_view` | `mode`: `current`/`average`/`idle` | přepne zobrazení spotřeby a přečte hodnotu |
+| `set_temperature_view` | `mode`: `coolant`/`intake` | přepne zobrazení teploty a přečte hodnotu |
+| `get_obd_snapshot` | volitelně `field` | vrátí živá OBD data / odpověď na dotaz (rychlost, dojezd…) |
+
+V appce jsou nástroje vystavené jako `window.OBDSmartVoice.tools`
+(spolu s `parse` a `execute`), takže je LLM most může volat beze změny
+kódu akcí. MCP server ve Workeru (níže) vystaví tytéž nástroje i
+Drobkovi – s tím rozdílem, že akce v autě (`navigate_to`, rádio…)
+dává smysl volat jen z appky v autě, zatímco Drobek zvenčí používá
+hlavně čtecí nástroje nad daty a logy.
 
 ## Základní pravidlo: žádný API klíč v prohlížeči
 
@@ -18,7 +58,7 @@ malý backend, který klíč drží na serveru.
 ┌──────────────────────────── iPhone (Bluefy) ───────────────────────────┐
 │ SMART-CAR PWA                                                          │
 │  OBD data (BLE/ELM327) ──► snapshot JSON                               │
-│  hlas: Web Speech API (rozpoznávání) + speechSynthesis (odpověď)       │
+│  hlas: lokální parser příkazů (vrstva 1) + speechSynthesis; LLM jen pro nerozpoznané       │
 └───────────────┬────────────────────────────────────────────────────────┘
                 │ HTTPS + token zařízení (ne API klíč LLM)
 ┌───────────────▼────────────────────────────────────────────────────────┐
@@ -43,8 +83,9 @@ functions – princip se nemění.
 ## MCP nástroje nad OBD daty
 
 Worker zároveň vystaví MCP server (Streamable HTTP transport), takže stejné
-nástroje může používat ChatGPT přes MCP konektor i Drobek. Všechny nástroje
-jsou **jen pro čtení**:
+nástroje může používat ChatGPT přes MCP konektor i Drobek. Vedle akčních
+nástrojů hlasového ovládání výše (které vykonává appka v autě) jsou tohle
+čtecí nástroje nad daty – všechny **jen pro čtení**:
 
 | Nástroj | Co vrací |
 |---|---|
@@ -94,15 +135,19 @@ vyhodnocení). Obě cesty sdílejí MCP nástroje, takže se nic nedělá dvakr�
 
 ## Kroky implementace
 
-1. **Worker proxy** – endpoint `POST /ask` (dotaz + snapshot → odpověď),
-   secret s API klíčem, token zařízení, rate-limit. Appka přidá tlačítko
-   mikrofonu na Dashboard a čtení odpovědi přes `speechSynthesis`.
-2. **MCP server ve Workeru** – čtyři read-only nástroje výše nad posledním
-   snapshotem; připojit jako MCP konektor do ChatGPT i pro Drobka.
-3. **Logy jízd** – appka ukládá minutové agregáty (spotřeba, rychlost,
+1. ~~Tlačítko mikrofonu, lokální parser příkazů a čtení odpovědí~~ –
+   hotovo (vrstva 1 výše), funguje bez backendu.
+2. **Worker proxy** – endpoint `POST /ask` (nerozpoznaný přepis + snapshot
+   → volání nástroje + odpověď), secret s API klíčem, token zařízení,
+   rate-limit. Appka na něj pošle jen příkazy, které lokální parser
+   nerozpoznal.
+3. **MCP server ve Workeru** – akční nástroje hlasového ovládání i čtyři
+   read-only nástroje výše nad posledním snapshotem; připojit jako MCP
+   konektor do ChatGPT i pro Drobka.
+4. **Logy jízd** – appka ukládá minutové agregáty (spotřeba, rychlost,
    teploty) do Workeru (KV/D1); `get_trip_stats` a měsíční souhrny od
    Drobka nad nimi.
-4. **Vylepšení podle používání** – probuzení hlasem, odpovědi v češtině
+5. **Vylepšení podle používání** – probuzení hlasem, odpovědi v češtině
    s českými jednotkami a zaokrouhlením, offline hláška, když není signál.
 
 ## Co vědomě nedělat

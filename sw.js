@@ -1,10 +1,10 @@
 // App-shell cache only. Audio streams and any cross-origin or Range request
 // must go straight to the network - intercepting a live stream (and trying
 // to cache it) breaks radio playback.
-const CACHE = "obd-smart-v3";
+const CACHE = "obd-smart-v4";
 const FILES = [
   "./", "./index.html", "./manifest.json", "./css/app.css",
-  "./js/app.js", "./js/bluetooth.js", "./js/elm327.js", "./js/obd-parser.js"
+  "./js/app.js", "./js/bluetooth.js", "./js/elm327.js", "./js/obd-parser.js", "./js/voice-commands.js"
 ];
 const SHELL = new Set(FILES.map(file => new URL(file, self.registration.scope).pathname));
 

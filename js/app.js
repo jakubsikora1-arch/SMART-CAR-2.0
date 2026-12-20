@@ -1,5 +1,6 @@
 import {BleTransport} from "./bluetooth.js";
 import {PID,hexPid,parsePidResponse,parseSupportedPids,decodeDtc} from "./obd-parser.js";
+import {parseVoiceCommand,VOICE_EXAMPLES} from "./voice-commands.js";
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ble=new BleTransport(log);let elm=null,supported=new Set(),values={},pollTimer=null,pollBusy=false,actionBusy=false,pollCycles=0,optionalCursor=0,tempMode=0,consMode=0,currentStation=-1,pageSuspended=document.hidden,lastDataAt=0;
 const averageSamples=[],sampleKeys=Object.keys(PID);
@@ -13,7 +14,9 @@ function makeDial(ticks,max,labelId,groupId){const g=$(groupId),labels=$(labelId
 makeDial(16,8,"rpmLabels","rpmTicks");makeDial(22,220,"speedLabels","speedTicks");
 function setGauge(prefix,value,max){const angle=-135+clamp((value||0)/max,0,1)*270,[x,y]=polar(180,180,130,angle),[x0,y0]=polar(180,180,74,angle),needle=$(prefix+"Needle");needle.setAttribute("x1",x0);needle.setAttribute("y1",y0);needle.setAttribute("x2",x);needle.setAttribute("y2",y);const circumference=2*Math.PI*145*270/360;$(prefix+"Arc").style.strokeDasharray=`${circumference*clamp((value||0)/max,0,1)} ${circumference}`}
 function fuelConsumption(){let lph=Number.isFinite(values.fuelRate)?values.fuelRate:null,source="PID 015E";if(lph===null&&Number.isFinite(values.maf)&&values.maf>=0){lph=values.maf*3600/(14.7*745);source="odhad z MAF"}if(!Number.isFinite(lph)||lph<0||lph>100)return{};const current=Number.isFinite(values.speed)&&values.speed>1?lph/values.speed*100:null;return{lph,current,source}}
-function render(){const v=values;setGauge("rpm",v.rpm,8000);setGauge("speed",v.speed,220);$("rpmDigital").textContent=Number.isFinite(v.rpm)?fmt(v.rpm/1000,1):"—";$("speedDigital").textContent=Number.isFinite(v.speed)?fmt(v.speed):"—";$("rpmValue").innerHTML=Number.isFinite(v.rpm)?fmt(v.rpm)+" <small>RPM</small>":"— <small>RPM</small>";$("speedValue").innerHTML=Number.isFinite(v.speed)?fmt(v.speed)+" <small>km/h</small>":"— <small>km/h</small>";const temp=tempMode===0?v.coolant:v.intake;$("tempTitle").textContent=tempMode===0?"Chladicí kapalina":"Nasávaný vzduch";$("tempValue").textContent=Number.isFinite(temp)?fmt(temp)+" °C":"— °C";const fuel=fuelConsumption(),shown=consMode===0?fuel.current:consMode===1?(averageSamples.length?averageSamples.reduce((a,b)=>a+b,0)/averageSamples.length:null):fuel.lph;$("consTitle").textContent=["Spotřeba – aktuální","Spotřeba – průměrná","Spotřeba – volnoběh"][consMode];$("consValue").innerHTML=Number.isFinite(shown)?fmt(shown,1)+` <small>${consMode===2?"l/h":"l/100 km"}</small>`:`— <small>${consMode===2?"l/h":"l/100 km"}</small>`;$("voltageValue").textContent=Number.isFinite(v.voltage)?fmt(v.voltage,1)+" V":"— V";$("loadValue").textContent=Number.isFinite(v.load)?fmt(v.load)+" %":"— %";$("rangeValue").textContent=Number.isFinite(v.fuel)?fmt(v.fuel*4.8)+" km":"— km"}
+const CONS_MODES=["current","average","idle"];
+function consumptionValue(mode=consMode){const fuel=fuelConsumption();return mode===0?fuel.current:mode===1?(averageSamples.length?averageSamples.reduce((a,b)=>a+b,0)/averageSamples.length:null):fuel.lph}
+function render(){const v=values;setGauge("rpm",v.rpm,8000);setGauge("speed",v.speed,220);$("rpmDigital").textContent=Number.isFinite(v.rpm)?fmt(v.rpm/1000,1):"—";$("speedDigital").textContent=Number.isFinite(v.speed)?fmt(v.speed):"—";$("rpmValue").innerHTML=Number.isFinite(v.rpm)?fmt(v.rpm)+" <small>RPM</small>":"— <small>RPM</small>";$("speedValue").innerHTML=Number.isFinite(v.speed)?fmt(v.speed)+" <small>km/h</small>":"— <small>km/h</small>";const temp=tempMode===0?v.coolant:v.intake;$("tempTitle").textContent=tempMode===0?"Chladicí kapalina":"Nasávaný vzduch";$("tempValue").textContent=Number.isFinite(temp)?fmt(temp)+" °C":"— °C";const shown=consumptionValue();$("consTitle").textContent=["Spotřeba – aktuální","Spotřeba – průměrná","Spotřeba – volnoběh"][consMode];$("consValue").innerHTML=Number.isFinite(shown)?fmt(shown,1)+` <small>${consMode===2?"l/h":"l/100 km"}</small>`:`— <small>${consMode===2?"l/h":"l/100 km"}</small>`;$("voltageValue").textContent=Number.isFinite(v.voltage)?fmt(v.voltage,1)+" V":"— V";$("loadValue").textContent=Number.isFinite(v.load)?fmt(v.load)+" %":"— %";$("rangeValue").textContent=Number.isFinite(v.fuel)?fmt(v.fuel*4.8)+" km":"— km"}
 $("tempToggle").addEventListener("click",()=>{tempMode=1-tempMode;render()});$("consumptionToggle").addEventListener("click",()=>{consMode=(consMode+1)%3;render()});
 function setConnection(online,name="ELM327 BLE"){$("bleButton").classList.toggle("connected",online);$("bleLabel").textContent=online?(name||"BLE připojeno"):"BLE odpojeno";$("diagState").textContent=online?"Adaptér připojen":"Adaptér není připojen";$("readDtc").disabled=!online;$("clearDtc").disabled=!online;if(!online){values={};supported.clear();render();renderLive()}}
 function supportStatus(){const ok=!!(isSecureContext&&navigator.bluetooth?.requestDevice);$("bleLabel").textContent=ok?"BLE odpojeno":"BLE nedostupné";$("bleButton").title=ok?"Připojit ELM327 přes Bluefy":"Web Bluetooth není dostupné v tomto prohlížeči"}
@@ -25,8 +28,8 @@ const fastKeys=["rpm","speed"],optionalKeys=["fuelRate","coolant","load","intake
 async function poll(){if(!elm||pollBusy||actionBusy||pageSuspended||document.hidden)return;pollBusy=true;const active=elm;try{const todo=[...fastKeys];if(pollCycles%2===0)todo.push(optionalKeys[optionalCursor%optionalKeys.length]);optionalCursor=(optionalCursor+1)%optionalKeys.length;pollCycles++;for(const key of todo){if(elm!==active)break;const pid=PID[key].id;if(supported.size&&!supported.has(pid))continue;if(!supported.size&&!["rpm","speed","coolant"].includes(key))continue;try{const value=await queryPid(key);if(value!==null)setValue(key,value)}catch(e){log(PID[key].name+": "+e.message);if(elm?.desynchronized)break}}if(elm===active&&!elm.desynchronized&&pollCycles%5===1){try{const raw=await elm.command("ATRV",2500),clean=raw.replace(/ATRV/gi,"").replace(/[\r\n]+/g," ").trim(),m=clean.match(/(?:^|\s)([0-9]{1,2}(?:\.[0-9]{1,2})?)\s*V(?:\s|$)/i),voltage=m?Number(m[1]):NaN;setValue("voltage",voltage>=6&&voltage<=18?voltage:NaN)}catch(e){setValue("voltage",NaN);log("ATRV: "+e.message)}}if(elm===active){const fuel=fuelConsumption();if(Number.isFinite(fuel.current)&&values.speed>1){averageSamples.push(fuel.current);if(averageSamples.length>120)averageSamples.shift()}render();renderLive()}}finally{pollBusy=false;if(elm===active&&!elm.desynchronized&&!pageSuspended&&!document.hidden)pollTimer=setTimeout(poll,1000);else if(elm===active&&elm.desynchronized){toast("ELM327 ztratil synchronizaci. BLE relace se ukončuje.");void disconnect()}}}
 function startPolling(){clearTimeout(pollTimer);pollTimer=null;if(pageSuspended||document.hidden||!elm)return;pollCycles=0;optionalCursor=0;averageSamples.length=0;poll()}
 function stopPolling(){clearTimeout(pollTimer);pollTimer=null}
-function handlePageVisibility(){const hidden=document.hidden;if(hidden){pageSuspended=true;stopPolling();pauseCompass();updateFreshness();log("Aplikace přešla na pozadí; nové OBD dotazy pozastaveny.") ;return}pageSuspended=false;resumeCompass();updateFreshness();if(screenDimWanted&&!screenDimActive)void applyScreenDim(false);if(!elm)return;if(!ble.server?.connected){toast("Bluefy obnovil aplikaci, ale BLE relace není aktivní. Zkontroluj připojení adaptéru.");void disconnect();return}if(elm.desynchronized){toast("OBD relace není synchronizovaná. Odpoj a znovu připoj adaptér.");return}log("Návrat do popředí; obnovuji OBD dotazování.");startPolling()}
-document.addEventListener("visibilitychange",handlePageVisibility);window.addEventListener("pageshow",()=>{if(!document.hidden)handlePageVisibility()});window.addEventListener("pagehide",()=>{pageSuspended=true;stopPolling();pauseCompass()});
+function handlePageVisibility(){const hidden=document.hidden;if(hidden){pageSuspended=true;stopPolling();pauseCompass();stopVoiceListening();updateFreshness();log("Aplikace přešla na pozadí; nové OBD dotazy pozastaveny.") ;return}pageSuspended=false;resumeCompass();updateFreshness();if(screenDimWanted&&!screenDimActive)void applyScreenDim(false);if(!elm)return;if(!ble.server?.connected){toast("Bluefy obnovil aplikaci, ale BLE relace není aktivní. Zkontroluj připojení adaptéru.");void disconnect();return}if(elm.desynchronized){toast("OBD relace není synchronizovaná. Odpoj a znovu připoj adaptér.");return}log("Návrat do popředí; obnovuji OBD dotazování.");startPolling()}
+document.addEventListener("visibilitychange",handlePageVisibility);window.addEventListener("pageshow",()=>{if(!document.hidden)handlePageVisibility()});window.addEventListener("pagehide",()=>{pageSuspended=true;stopPolling();pauseCompass();stopVoiceListening()});
 async function connect(){if(elm||ble.connecting)return;try{$("bleButton").disabled=true;if(!isSecureContext||!navigator.bluetooth?.requestDevice)throw new Error("Web Bluetooth není dostupné. Otevři tuto aplikaci v Bluefy a povol Bluetooth.");toast("Vyhledávám BLE adaptér…");const name=await ble.connect();const pair=ble.characteristicPairs?.[0];if(!pair)throw new Error("Nenalezena kompatibilní dvojice GATT write/notify charakteristik.");await ble.useCharacteristics(pair.write.uuid,pair.notify.uuid);elm=ble.elm;const init=await elm.initialize();init.forEach(([cmd,response])=>log(cmd+": "+(response||"bez odpovědi")));setConnection(true,name);await loadSupported();startPolling();toast("ELM327 připojen – Bluefy BLE aktivní")}catch(e){log(e.message);await ble.disconnect();elm=null;setConnection(false);toast(e.message)}finally{$("bleButton").disabled=false}}
 async function disconnect(){stopPolling();const active=elm;elm=null;await ble.disconnect();if(active)await active.close();setConnection(false);toast("BLE adaptér odpojen")}
 ble.onDisconnected=()=>{stopPolling();elm=null;setConnection(false);toast("BLE adaptér se odpojil")}
@@ -105,8 +108,16 @@ $("mediaPlay").addEventListener("click",()=>{
 });
 $("mediaPrev").addEventListener("click",()=>playStation(currentStation<=0?stations.length-1:currentStation-1));
 $("mediaNext").addEventListener("click",()=>playStation((currentStation+1)%stations.length));
-$("openMusic").addEventListener("click",()=>{window.location.href="music://";setTimeout(()=>window.open("https://music.apple.com/","_blank","noopener"),500)});
-function openMap(type){const q=$("destination").value.trim();if(!q){toast("Zadej nejprve cíl cesty.");$("destination").focus();return}const url=type==="google"?`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`:`https://maps.apple.com/?daddr=${encodeURIComponent(q)}&dirflg=d`;window.open(url,"_blank","noopener")}
+function openAppleMusic(query=""){
+ stopRadio();
+ const q=String(query||"").trim();
+ // Without a MusicKit developer token + user authorisation the web app
+ // cannot start playback itself; it can only open Apple Music (search).
+ window.location.href=q?`https://music.apple.com/cz/search?term=${encodeURIComponent(q)}`:"music://";
+}
+$("openMusic").addEventListener("click",()=>openAppleMusic());
+function mapUrl(type,destination){const q=String(destination||"").trim();return type==="google"?`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`:`https://maps.apple.com/?daddr=${encodeURIComponent(q)}&dirflg=d`}
+function openMap(type){const q=$("destination").value.trim();if(!q){toast("Zadej nejprve cíl cesty.");$("destination").focus();return}window.open(mapUrl(type,q),"_blank","noopener")}
 $("googleMaps").addEventListener("click",()=>openMap("google"));$("appleMaps").addEventListener("click",()=>openMap("apple"));
 // "Zakázat stmívání": Bluefy proprietary API first, standard Screen Wake Lock
 // as fallback. The button is never disabled - if neither API exists, tapping
@@ -493,6 +504,285 @@ for(const type of ["pointerup","pointerleave","pointercancel"]){
  $("compassButton").addEventListener(type,()=>clearTimeout(compass.longPressTimer));
 }
 $("compassButton").addEventListener("contextmenu",event=>event.preventDefault());
+// Voice control: push-to-talk Czech commands, no API key, no backend.
+// SpeechRecognition (or typed text) -> parseVoiceCommand() -> tool registry
+// below. The tool names/arguments are the same ones a future LLM layer
+// (ChatGPT / Drobek via proxy + MCP, see docs/AI-ASSISTANT.md) will call for
+// free-form phrasing, so both layers share one action surface. Voice never
+// deletes DTC or performs other irreversible actions, and navigation always
+// asks for confirmation first.
+const voice={
+ recognition:null,listening:false,timeout:null,pendingConfirm:null,
+ supported:!!(window.SpeechRecognition||window.webkitSpeechRecognition),
+};
+function voicePanelOpen(open=true){$("voicePanel").hidden=!open}
+function voiceUi(state,status,transcript,reply){
+ const button=$("voiceButton");
+ button.dataset.state=state;
+ button.setAttribute("aria-label",state==="listening"
+  ?"Hlasové ovládání – poslouchám, klepnutím zastavit"
+  :"Hlasové ovládání – klepnutím mluvit");
+ if(status!==undefined)$("voiceStatus").textContent=status;
+ if(transcript!==undefined){
+  $("voiceTranscript").textContent=transcript;
+  $("voiceTranscript").classList.toggle("interim",state==="listening");
+ }
+ if(reply!==undefined)$("voiceReply").textContent=reply;
+}
+function speakCs(text,onDone){
+ const done=()=>{if(onDone)onDone()};
+ if(!("speechSynthesis" in window)||!text){setTimeout(done,350);return}
+ try{
+  speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang="cs-CZ";
+  const czech=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith("cs"));
+  if(czech)utterance.voice=czech;
+  utterance.rate=1.05;
+  let finished=false;
+  const finish=()=>{if(!finished){finished=true;done()}};
+  utterance.onend=finish;utterance.onerror=finish;
+  setTimeout(finish,Math.max(2500,text.length*110));
+  speechSynthesis.speak(utterance);
+ }catch{setTimeout(done,350)}
+}
+function voiceReply(text,{speak=true,onDone=null}={}){
+ voiceUi(voice.listening?"listening":"ready",undefined,undefined,text);
+ toast(text);
+ if(speak)speakCs(text,onDone);else if(onDone)onDone();
+}
+function obdSnapshot(){
+ const fuel=fuelConsumption();
+ return{
+  speedKmh:Number.isFinite(values.speed)?Math.round(values.speed):null,
+  rpm:Number.isFinite(values.rpm)?Math.round(values.rpm):null,
+  coolantC:Number.isFinite(values.coolant)?Math.round(values.coolant):null,
+  intakeC:Number.isFinite(values.intake)?Math.round(values.intake):null,
+  consumptionCurrent:consumptionValue(0),consumptionAverage:consumptionValue(1),
+  consumptionIdleLph:consumptionValue(2),
+  rangeKm:Number.isFinite(values.fuel)?Math.round(values.fuel*4.8):null,
+  voltage:Number.isFinite(values.voltage)?values.voltage:null,
+  loadPercent:Number.isFinite(values.load)?Math.round(values.load):null,
+  fuelSource:fuel.source||null,dataAgeMs:lastDataAt?Date.now()-lastDataAt:null,
+ };
+}
+const CONS_LABELS={current:"aktuální spotřeba",average:"průměrná spotřeba",idle:"spotřeba při volnoběhu"};
+function consumptionAnswer(mode){
+ const index=CONS_MODES.indexOf(mode),value=consumptionValue(index);
+ const unit=index===2?"litru za hodinu":"litru na sto kilometrů";
+ return Number.isFinite(value)
+  ?`${CONS_LABELS[mode][0].toUpperCase()+CONS_LABELS[mode].slice(1)} je ${fmt(value,1)} ${unit}.`
+  :`Zobrazuji ${CONS_LABELS[mode]}, ale zatím nemám data z auta.`;
+}
+// Tool registry: the single action surface for the local parser today and
+// for an LLM (via MCP) later. Each tool returns a short Czech reply.
+const voiceTools={
+ navigate_to({destination}={}){
+  const target=String(destination||"").trim();
+  if(!target)return"Kam mám navigovat? Řekni třeba: naviguj na Václavské náměstí.";
+  $("destination").value=target;
+  setView("navigation");
+  voice.pendingConfirm={tool:"navigate_to",args:{destination:target}};
+  $("voiceConfirm").hidden=false;
+  const question=`Cíl je ${target}. Spustit navigaci v Apple Maps?`;
+  voiceReply(question,{onDone:()=>{if(voice.pendingConfirm&&voice.supported)startVoiceListening({confirmOnly:true})}});
+  return question;
+ },
+ play_radio({station}={}){
+  const index=station?stations.findIndex(s=>s.name===station):(currentStation>=0?currentStation:0);
+  if(index<0)return"Tuhle stanici neznám. Mám Kiss, Evropu 2, Spin, Radiožurnál, Dvojku a Frekvenci 1.";
+  setView("dashboard");
+  void playStation(index);
+  return`Pouštím rádio ${stations[index].name}.`;
+ },
+ stop_radio(){
+  if(currentStation<0)return"Rádio nehraje.";
+  stopRadio();
+  return"Rádio vypnuto.";
+ },
+ next_station(){
+  const index=currentStation<0?0:(currentStation+1)%stations.length;
+  void playStation(index);
+  return`Další stanice: ${stations[index].name}.`;
+ },
+ previous_station(){
+  const index=currentStation<=0?stations.length-1:currentStation-1;
+  void playStation(index);
+  return`Předchozí stanice: ${stations[index].name}.`;
+ },
+ play_apple_music({query}={}){
+  const q=String(query||"").trim();
+  openAppleMusic(q);
+  return q
+   ?`Otevírám Apple Music a hledám ${q}. Přehrávání potvrď v aplikaci.`
+   :"Otevírám Apple Music.";
+ },
+ set_consumption_view({mode}={}){
+  const index=CONS_MODES.indexOf(mode);
+  consMode=index>=0?index:0;
+  setView("dashboard");
+  render();
+  return consumptionAnswer(CONS_MODES[consMode]);
+ },
+ set_temperature_view({mode}={}){
+  tempMode=mode==="intake"?1:0;
+  setView("dashboard");
+  render();
+  const value=tempMode===0?values.coolant:values.intake;
+  const label=tempMode===0?"teplota chladicí kapaliny":"teplota nasávaného vzduchu";
+  return Number.isFinite(value)
+   ?`${label[0].toUpperCase()+label.slice(1)} je ${fmt(value)} stupňů.`
+   :`Zobrazuji ${label}, ale zatím nemám data z auta.`;
+ },
+ get_obd_snapshot({field,mode}={}){
+  const snap=obdSnapshot();
+  const noData="Zatím nemám data z auta, připoj adaptér.";
+  switch(field){
+   case "speed":return snap.speedKmh===null?noData:`Jedeš ${snap.speedKmh} kilometrů za hodinu.`;
+   case "rpm":return snap.rpm===null?noData:`Motor má ${snap.rpm} otáček za minutu.`;
+   case "range":return snap.rangeKm===null?noData:`Odhadovaný dojezd je ${snap.rangeKm} kilometrů.`;
+   case "voltage":return snap.voltage===null?noData:`Napětí je ${fmt(snap.voltage,1)} voltu.`;
+   case "load":return snap.loadPercent===null?noData:`Zatížení motoru je ${snap.loadPercent} procent.`;
+   case "consumption":return consumptionAnswer(mode||"current");
+   case "temperature":return voiceTools.set_temperature_view({mode});
+   default:return snap;
+  }
+ },
+};
+function executeVoiceCommand(text){
+ const parsed=parseVoiceCommand(text);
+ voicePanelOpen(true);
+ voiceUi("processing","Zpracovávám…",`„${parsed.raw}“`);
+ // A pending navigation confirmation swallows yes/no first.
+ if(voice.pendingConfirm){
+  if(parsed.intent==="confirm"){
+   const {destination}=voice.pendingConfirm.args;
+   voice.pendingConfirm=null;$("voiceConfirm").hidden=true;
+   if(parsed.args.answer){
+    const reply=`Spouštím navigaci na ${destination}.`;
+    voiceReply(reply);
+    window.location.href=mapUrl("apple",destination);
+    return{parsed,reply};
+   }
+   const reply="Dobře, navigaci nespouštím.";
+   voiceReply(reply);
+   return{parsed,reply};
+  }
+  voice.pendingConfirm=null;$("voiceConfirm").hidden=true;
+ }
+ let reply;
+ if(parsed.intent==="help"){
+  reply="Umím navigaci, rádio, Apple Music a přepínání spotřeby. Třeba: "+VOICE_EXAMPLES.slice(0,3).join("; ")+".";
+ }else if(parsed.intent==="confirm"){
+  reply="Teď na nic nečekám. Řekni třeba: pusť rádio Spin.";
+ }else if(parsed.tool&&voiceTools[parsed.tool]){
+  reply=voiceTools[parsed.tool](parsed.args);
+  if(typeof reply!=="string")reply="Hotovo.";
+ }else{
+  reply="Tomu nerozumím. Zkus třeba: naviguj na Prahu, pusť rádio Spin, nebo zobraz aktuální spotřebu.";
+ }
+ // navigate_to already spoke its confirmation question.
+ if(parsed.tool!=="navigate_to"||!voice.pendingConfirm)voiceReply(reply);
+ voiceUi(voice.listening?"listening":"ready","Hlasové ovládání");
+ return{parsed,reply};
+}
+function stopVoiceListening(){
+ clearTimeout(voice.timeout);voice.timeout=null;
+ if(voice.recognition){
+  const recognition=voice.recognition;voice.recognition=null;
+  try{recognition.abort()}catch{/* already stopped */}
+ }
+ if(voice.listening){
+  voice.listening=false;
+  voiceUi(voice.supported?"ready":"unsupported","Hlasové ovládání");
+ }
+}
+function startVoiceListening({confirmOnly=false}={}){
+ if(voice.listening){stopVoiceListening();return}
+ voicePanelOpen(true);
+ if(!voice.supported){
+  voiceUi("unsupported","Rozpoznávání řeči tu není dostupné",undefined,
+   "Tento prohlížeč neumí rozpoznávat řeč (na iOS to umí novější Safari, v Bluefy to nemusí fungovat). Příkaz napiš, nebo ho nadiktuj mikrofonem na klávesnici.");
+  $("voiceInput").focus();
+  return;
+ }
+ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+ const recognition=new Recognition();
+ voice.recognition=recognition;
+ recognition.lang="cs-CZ";
+ recognition.interimResults=true;
+ recognition.continuous=false;
+ recognition.maxAlternatives=1;
+ let finalText="";
+ recognition.onstart=()=>{
+  voice.listening=true;
+  voiceUi("listening",confirmOnly?"Poslouchám – ano, nebo ne?":"Poslouchám…","Řekni příkaz…","");
+  clearTimeout(voice.timeout);
+  voice.timeout=setTimeout(()=>{try{recognition.stop()}catch{/* noop */}},12000);
+ };
+ recognition.onresult=event=>{
+  let interim="";
+  for(const result of event.results){
+   if(result.isFinal)finalText+=result[0].transcript;
+   else interim+=result[0].transcript;
+  }
+  const shown=(finalText||interim).trim();
+  if(shown)voiceUi("listening",undefined,`„${shown}“`);
+ };
+ recognition.onerror=event=>{
+  const messages={
+   "not-allowed":"Mikrofon není povolený. Povol ho pro Bluefy/Safari v nastavení, nebo příkaz napiš níže.",
+   "service-not-allowed":"Rozpoznávání řeči tu není povolené. Příkaz napiš, nebo nadiktuj klávesnicí.",
+   "no-speech":"Nic jsem neslyšel. Klepni na mikrofon a zkus to znovu.",
+   "audio-capture":"Mikrofon není dostupný. Příkaz napiš níže.",
+   "network":"Rozpoznávání řeči potřebuje síť a ta teď není. Příkaz napiš níže.",
+   "aborted":null,
+  };
+  const message=messages[event.error]??"Rozpoznávání řeči selhalo. Příkaz napiš níže.";
+  voice.listening=false;voice.recognition=null;clearTimeout(voice.timeout);
+  voiceUi("ready","Hlasové ovládání");
+  if(message)voiceReply(message);
+ };
+ recognition.onend=()=>{
+  clearTimeout(voice.timeout);
+  const wasListening=voice.listening;
+  voice.listening=false;
+  if(voice.recognition===recognition)voice.recognition=null;
+  voiceUi(voice.supported?"ready":"unsupported","Hlasové ovládání");
+  if(wasListening&&finalText.trim())executeVoiceCommand(finalText.trim());
+ };
+ try{recognition.start()}catch(error){
+  log("SpeechRecognition: "+error.message);
+  voice.listening=false;voice.recognition=null;
+  voiceReply("Rozpoznávání řeči se nepodařilo spustit. Příkaz napiš, nebo nadiktuj klávesnicí.");
+  $("voiceInput").focus();
+ }
+}
+$("voiceButton").addEventListener("click",()=>{
+ if(voice.listening){stopVoiceListening();return}
+ startVoiceListening();
+});
+$("voiceClose").addEventListener("click",()=>{
+ stopVoiceListening();
+ voice.pendingConfirm=null;$("voiceConfirm").hidden=true;
+ voicePanelOpen(false);
+});
+$("voiceForm").addEventListener("submit",event=>{
+ event.preventDefault();
+ const text=$("voiceInput").value.trim();
+ if(!text)return;
+ $("voiceInput").value="";
+ executeVoiceCommand(text);
+});
+$("voiceYes").addEventListener("click",()=>executeVoiceCommand("ano"));
+$("voiceNo").addEventListener("click",()=>executeVoiceCommand("ne"));
+if(!voice.supported){
+ $("voiceButton").dataset.state="unsupported";
+ $("voiceButton").title="Hlasové ovládání – rozpoznávání řeči tu není dostupné, klepnutím napsat příkaz";
+}
+// Exposed for a future LLM/MCP bridge and for automated tests: the same
+// parser + tool registry the microphone button uses.
+window.OBDSmartVoice={parse:parseVoiceCommand,execute:executeVoiceCommand,tools:voiceTools,snapshot:obdSnapshot};
 function setView(id){
  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===id));
  document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("selected",b.dataset.view===id));

@@ -7,7 +7,7 @@
   <title>OBD SMART</title>
 </head>
 <body>
-  <header class="topbar"><div id="clock">--:--</div><div class="brand">OBD <b>SMART</b></div><span id="dataFreshness" class="data-freshness" data-state="offline">OBD odpojeno</span><button id="bleButton" class="connection"><i></i><span id="bleLabel">BLE odpojeno</span></button><button id="screenDimButton" class="screen-dim-toggle" type="button" aria-pressed="false" aria-label="Povolit automatické zhasnutí displeje" title="Povolit automatické zhasnutí displeje">☼</button></header>
+  <header class="topbar"><div id="clock">--:--</div><div class="brand">OBD <b>SMART</b></div><span id="dataFreshness" class="data-freshness" data-state="offline">OBD odpojeno</span><button id="bleButton" class="connection"><i></i><span id="bleLabel">BLE odpojeno</span></button><button id="screenDimButton" class="screen-dim-toggle" type="button" aria-pressed="false" aria-label="Povolit automatické zhasnutí displeje" title="Povolit automatické zhasnutí displeje">☼</button><button id="voiceButton" class="voice-toggle" type="button" data-state="ready" aria-label="Hlasové ovládání – klepnutím mluvit" title="Hlasové ovládání"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 15Zm6.5-3.5a6.5 6.5 0 0 1-13 0H4a8 8 0 0 0 7 7.94V22h2v-2.56A8 8 0 0 0 20 11.5h-1.5Z"/></svg></button></header>
   <main>
     <section id="dashboard" class="view active">
       <div class="cockpit">
@@ -72,5 +72,19 @@
     </section>
   </main>
   <nav class="bottom-nav" aria-label="Hlavní navigace"><button data-view="radio"><span>◉</span>Rádio</button><button data-view="music"><span>♫</span>Apple Music</button><button data-view="navigation"><span>⌖</span>Navigace</button><button data-view="dashboard" class="selected"><span>◉</span>Dashboard</button><button data-view="diagnostics"><span>⌁</span>Diagnostika</button></nav>
+  <section id="voicePanel" class="voice-panel" hidden aria-label="Hlasové ovládání">
+    <div class="voice-head"><strong id="voiceStatus">Hlasové ovládání</strong><button id="voiceClose" type="button" aria-label="Zavřít hlasové ovládání">✕</button></div>
+    <p id="voiceTranscript" class="voice-transcript">Klepni na mikrofon a řekni příkaz, třeba „Pusť rádio Spin“.</p>
+    <p id="voiceReply" class="voice-reply" aria-live="polite"></p>
+    <div id="voiceConfirm" class="voice-confirm" hidden>
+      <button id="voiceYes" type="button" class="voice-yes">Ano, spustit</button>
+      <button id="voiceNo" type="button" class="voice-no">Ne</button>
+    </div>
+    <form id="voiceForm" class="voice-form">
+      <input id="voiceInput" type="text" placeholder="Nebo příkaz napiš / nadiktuj klávesnicí…" autocomplete="off" enterkeyhint="send" aria-label="Textový příkaz">
+      <button type="submit">Provést</button>
+    </form>
+    <p class="voice-examples">Umím: „Naviguj na …“, „Pusť rádio Spin“, „Pusť hudbu na Apple Music“, „Zobraz aktuální spotřebu“, „Kolik jedu?“</p>
+  </section>
   <div id="toast" role="status" aria-live="polite"></div><script type="module" src="./js/app.js"></script>
 </body></html>

@@ -19,6 +19,7 @@ Bluefy musí v dané verzi zpřístupňovat Web Bluetooth API (navigator.bluetoo
 - Funkční kompas (stupně + česká světová strana S/SV/V/JV/J/JZ/Z/SZ a šipka směru): za jízdy GPS směr, při stání magnetometr, vyhlazování proti cukání. Podrobnosti níže v sekci Kompas.
 - Čtení a mazání standardních DTC motoru (Mode 03/04).
 - Internetové rádio (KISS, Evropa 2, SPIN, Radiožurnál, ČRo Dvojka, Frekvence 1) s timeoutem a chybovými hláškami, otevření Apple Music, předání cíle do Google/Apple Maps.
+- Hlasové ovládání v češtině tlačítkem mikrofonu v horní liště (navigace, rádio, Apple Music, přepínání spotřeby/teploty, dotazy na rychlost/dojezd) – bez API klíče, deterministický parser příkazů. Podrobnosti níže v sekci Hlasové ovládání.
 - Dashboard se vždy vejde na obrazovku bez scrollování: landscape má budíky po stranách a jeden kompaktní řádek údajů, portrait velký rychloměr a menší otáčkoměr pod ním. Náhled s ukázkovými daty: otevři aplikaci s parametrem `?demo=1`.
 - PWA manifest a Service Worker.
 
@@ -36,8 +37,20 @@ Bluefy musí v dané verzi zpřístupňovat Web Bluetooth API (navigator.bluetoo
 - Baterie a soukromí: senzory i GPS běží jen po klepnutí, na pozadí se pozastaví a po návratu obnoví; v režimu jen magnetometr GPS neběží vůbec. Poloha ani směr se nikam neposílají. Demo režim `?demo=1` ukazuje ukázkových 342° (SZ) a o žádná povolení nežádá.
 - Přesnost magnetometru v autě ovlivňuje kov a elektronika; když kompas při stání ukazuje nesmysl, pomůže kalibrace kompasu v iOS (pohyb telefonem do osmičky) a režim jen GPS.
 
+## Hlasové ovládání
+- Klepnutím na mikrofon v horní liště se spustí push-to-talk poslech v češtině (`cs-CZ`); žádný always-listening. Rozpoznaný text i odpověď se ukážou v panelu, odpověď aplikace i přečte nahlas (český hlas, pokud ho systém nabízí). Poslech má timeout a na pozadí se zastaví.
+- Příkazy (fungují i bez diakritiky a v různých tvarech):
+  - Navigace: „Naviguj na Václavské náměstí v Praze“, „Jedeme do Brna“, „Spusť navigaci do Plzně“, „Najdi adresu Dlouhá 12, Praha“. Cíl se vyplní do Navigace a aplikace se hlasem zeptá na potvrzení („Spustit navigaci v Apple Maps?“) – odpověz „ano“/„ne“ hlasem, nebo klepni na tlačítko. Samotné vedení trasy dělají Apple Maps (ručně jde cíl poslat i do Google Maps).
+  - Rádio: „Pusť rádio Spin“, „Spusť Evropu 2“, „Nalaď Radiožurnál“, „Přepni na Frekvenci 1“, „Další/předchozí stanice“, „Vypni rádio“.
+  - Apple Music: „Pusť Apple Music“, „Spusť hudbu“, „Pusť Kabát na Apple Music“ – otevře Apple Music, resp. vyhledávání daného dotazu v ní. Přímé přehrávání konkrétní skladby z webu bez MusicKit vývojářského tokenu a autorizace uživatele nejde, proto přehrávání potvrzuješ v aplikaci Apple Music.
+  - Spotřeba a teplota: „Zobraz aktuální spotřebu“, „Ukaž průměrnou spotřebu“, „Spotřeba při volnoběhu“, „Zobraz teplotu chladicí kapaliny / nasávaného vzduchu“ – přepne zobrazení na daný režim (ne jen cyklicky), vrátí se na dashboard a hodnotu přečte.
+  - Dotazy: „Kolik jedu?“, „Jaký je dojezd?“, „Kolik je otáček?“, „Co umíš?“.
+- Bezpečnost: hlasem nejde mazat DTC ani dělat jiné nevratné akce; navigace se vždy potvrzuje; nerozpoznaný příkaz nic nespustí a nabídne příklady.
+- Omezení rozpoznávání řeči: Web Speech API (`SpeechRecognition`) na iOS podporuje novější Safari, v Bluefy WebView nemusí být dostupné vůbec a i tam, kde je, může vyžadovat povolení mikrofonu a síť. Když rozpoznávání chybí nebo selže, tlačítko mikrofonu není mrtvé – otevře panel s textovým vstupem, kam příkaz napíšeš nebo nadiktuješ mikrofonem na klávesnici; parser je stejný.
+- Parser příkazů je deterministický a běží lokálně bez API klíče (`js/voice-commands.js`, testy `npm test`). Je navržený jako vrstva „intent → akce“ (nástroje `navigate_to`, `play_radio`, `play_apple_music`, `set_consumption_view`, `get_obd_snapshot`…), kterou později může volat i LLM pro volné formulace – viz [docs/AI-ASSISTANT.md](docs/AI-ASSISTANT.md).
+
 ## AI asistent (návrh)
-Návrh zapojení LLM a MCP serveru nad OBD daty (ChatGPT v autě, osobní agent mimo auto, žádný API klíč v prohlížeči) je v [docs/AI-ASSISTANT.md](docs/AI-ASSISTANT.md).
+Hlasové ovládání výše je první vrstva asistenta a funguje hned. Návrh druhé vrstvy – LLM a MCP server nad OBD daty (ChatGPT v autě, osobní agent mimo auto, žádný API klíč v prohlížeči) – je v [docs/AI-ASSISTANT.md](docs/AI-ASSISTANT.md).
 
 ## Nasazení
 GitHub Pages: Settings → Pages → Deploy from branch → main / root. Web Bluetooth vyžaduje zabezpečený kontext HTTPS. Service Worker cache se aktualizuje po nasazení; při staré verzi aplikace zavři kartu Bluefy a načti stránku znovu.
@@ -49,6 +62,7 @@ GitHub Pages: Settings → Pages → Deploy from branch → main / root. Web Blu
 - Dojezd je pouze orientační odhad z hladiny paliva.
 - Streamovací URL rádií se mohou měnit nebo mít omezení.
 - Apple Music se otevírá externě. Plná MusicKit integrace vyžaduje Apple Developer token a autorizaci.
+- Rozpoznávání řeči závisí na prohlížeči: v Bluefy nemusí být `SpeechRecognition` dostupné, pak hlasové příkazy fungují přes diktování klávesnicí do textového vstupu v panelu mikrofonu.
 - Standardní OBD-II neznamená značkovou diagnostiku ABS, airbagů, převodovky ani ostatních řídicích jednotek.
 
 Diagnostiku a mazání DTC prováděj pouze při stojícím vozidle. Před vymazáním si kódy poznamenej.
