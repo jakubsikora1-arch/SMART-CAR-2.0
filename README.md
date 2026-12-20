@@ -1,0 +1,54 @@
+# OBD SMART – Car Infotainment
+
+Responzivní PWA pro iPhone 16 a menší tablet. Primární zobrazení na šířku, po otočení telefonu portrait rozložení.
+
+## Provoz na iPhonu
+Aplikaci otevírej přímo v prohlížeči **Bluefy** přes HTTPS GitHub Pages. Safari ani rozšíření beacio nejsou součástí požadovaného provozního postupu. Při prvním připojení povol Bluefy přístup k Bluetooth a vyber adaptér ELM327.
+
+Bluefy musí v dané verzi zpřístupňovat Web Bluetooth API (navigator.bluetooth). Dostupnost API a kvalita BLE spojení závisejí na verzi Bluefy, iOS a konkrétním adaptéru; nelze garantovat absolutní stabilitu.
+
+## Funkce
+- Dva kruhové přístroje: rychlost a otáčky.
+- BLE komunikace ELM327 přes Web Bluetooth, automatické hledání GATT write/notify charakteristik.
+- Sekvenční fronta ELM327, ukončení relace při timeoutu a ochrana před přiřazením opožděné odpovědi k jinému PID.
+- Zjišťování podporovaných PID (bitmapy 0100/0120/0140) a dotazování jen na podporované parametry.
+- Živá data: RPM, rychlost, teplota chladicí kapaliny a nasávaného vzduchu, zatížení motoru, MAF, hladina paliva, korekce směsi a další podporované PID.
+- Průtok paliva PID 015E (L/h); okamžitá spotřeba v l/100 km při jízdě. Při nedostupnosti PID 015E se používá orientační odhad z MAF.
+- Dotykové přepínání teploty (chladicí kapalina / nasávaný vzduch).
+- Dotykové přepínání spotřeby (aktuální / klouzavý průměr / volnoběh v l/h).
+- Funkční kompas (stupně + česká světová strana S/SV/V/JV/J/JZ/Z/SZ a šipka směru): za jízdy GPS směr, při stání magnetometr, vyhlazování proti cukání. Podrobnosti níže v sekci Kompas.
+- Čtení a mazání standardních DTC motoru (Mode 03/04).
+- Internetové rádio (KISS, Evropa 2, SPIN, Radiožurnál, ČRo Dvojka, Frekvence 1) s timeoutem a chybovými hláškami, otevření Apple Music, předání cíle do Google/Apple Maps.
+- Dashboard se vždy vejde na obrazovku bez scrollování: landscape má budíky po stranách a jeden kompaktní řádek údajů, portrait velký rychloměr a menší otáčkoměr pod ním. Náhled s ukázkovými daty: otevři aplikaci s parametrem `?demo=1`.
+- PWA manifest a Service Worker.
+
+## Ovládání zhasnutí displeje
+- V režimu Dashboard se automatické zhasnutí displeje standardně zakáže, po přepnutí do jiné sekce se obnoví.
+- Pořadí mechanismů: proprietární Bluefy API `bluetooth.setScreenDimEnabled`, jinak standardní Screen Wake Lock API (`navigator.wakeLock.request("screen")`).
+- Tlačítko ☀ / ◐ v horní liště umožňuje ruční přepnutí a nikdy není zašedlé: když prohlížeč ani jeden mechanismus neumí, klepnutí vysvětlí proč. Wake Lock se po návratu aplikace do popředí obnovuje automaticky.
+- Jde o zákaz automatického uspání/zhasnutí displeje; nezaručuje běh JavaScriptu ani BLE komunikace na pozadí.
+
+## Kompas
+- Kompas se spouští klepnutím na kruh kompasu na dashboardu (do té doby ukazuje „Klepni / kompas / povolit“ a nic neběží). Na iPhonu si aplikace při klepnutí vyžádá povolení senzorů pohybu/orientace (`DeviceOrientationEvent.requestPermission()`) a polohy pro GPS; obojí je potřeba povolit pro Bluefy, resp. Safari. Když jedno z povolení chybí, kompas jede z druhého zdroje a klepnutí vysvětlí proč.
+- Zdroje: magnetometr přes DeviceOrientation (na iOS `webkitCompassHeading`, jinde `deviceorientationabsolute`), přepočtený na směr horní hrany displeje, takže sedí i v landscape; a GPS směr jízdy (`coords.heading`), který se používá jen při dostatečné rychlosti, protože při stání je nespolehlivý.
+- Režim AUTO (výchozí): za jízdy GPS, při stání magnetometr. Další klepnutí na kompas přepíná AUTO → jen GPS → jen magnetometr. Podržením kompasu se vynuluje kalibrace držáku (viz níže). Aktuální zdroj je vidět pod světovou stranou (GPS/MAG), otazník znamená poslední známou hodnotu bez čerstvého signálu.
+- Kalibrace držáku: magnetometr měří směr telefonu, ne auta. Když telefon v držáku nemíří přesně dopředu, aplikace si za rychlejší jízdy z GPS směru pomalu naučí úhlový rozdíl a uloží ho jen do prohlížeče (localStorage); při stání pak ukazuje směr auta. Po přemístění telefonu kalibraci podržením kompasu vynuluj, za jízdy se naučí znovu.
+- Baterie a soukromí: senzory i GPS běží jen po klepnutí, na pozadí se pozastaví a po návratu obnoví; v režimu jen magnetometr GPS neběží vůbec. Poloha ani směr se nikam neposílají. Demo režim `?demo=1` ukazuje ukázkových 342° (SZ) a o žádná povolení nežádá.
+- Přesnost magnetometru v autě ovlivňuje kov a elektronika; když kompas při stání ukazuje nesmysl, pomůže kalibrace kompasu v iOS (pohyb telefonem do osmičky) a režim jen GPS.
+
+## AI asistent (návrh)
+Návrh zapojení LLM a MCP serveru nad OBD daty (ChatGPT v autě, osobní agent mimo auto, žádný API klíč v prohlížeči) je v [docs/AI-ASSISTANT.md](docs/AI-ASSISTANT.md).
+
+## Nasazení
+GitHub Pages: Settings → Pages → Deploy from branch → main / root. Web Bluetooth vyžaduje zabezpečený kontext HTTPS. Service Worker cache se aktualizuje po nasazení; při staré verzi aplikace zavři kartu Bluefy a načti stránku znovu.
+
+## Technická omezení
+- Automatické hledání GATT write/notify charakteristik je heuristické; klony ELM327 mohou mít nestandardní UUID. Pokud adaptér používá neobvyklé GATT rozhraní, automatické připojení nemusí uspět.
+- PID 015E není podporován všemi ECU. Odhad z MAF používá předpokládaný AFR 14,7 a hustotu benzínu 745 g/l; není to přímé měření vstřikovaného paliva.
+- Napětí z příkazu ATRV je napětí hlášené adaptérem, nikoliv přesné měření baterie ani náhrada multimetru.
+- Dojezd je pouze orientační odhad z hladiny paliva.
+- Streamovací URL rádií se mohou měnit nebo mít omezení.
+- Apple Music se otevírá externě. Plná MusicKit integrace vyžaduje Apple Developer token a autorizaci.
+- Standardní OBD-II neznamená značkovou diagnostiku ABS, airbagů, převodovky ani ostatních řídicích jednotek.
+
+Diagnostiku a mazání DTC prováděj pouze při stojícím vozidle. Před vymazáním si kódy poznamenej.

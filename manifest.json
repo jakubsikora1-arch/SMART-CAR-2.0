@@ -1,0 +1,11 @@
+{
+  "name": "OBD SMART – Car Infotainment",
+  "short_name": "OBD SMART",
+  "description": "Automobilový infotainment s OBD-II dashboardem, rádiem a navigací.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#03070c",
+  "theme_color": "#03070c"
+}
