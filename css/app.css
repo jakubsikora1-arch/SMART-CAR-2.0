@@ -6,7 +6,12 @@
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box}
-html,body{height:100%}
+html,body{height:100%;overscroll-behavior:none}
+/* The dashboard is sized to fit the viewport exactly; locking page
+   scroll/bounce while it is shown keeps the fixed microphone/compass
+   glued to the gauges when Safari's toolbar moves. Other views keep
+   normal scrolling. */
+body[data-view="dashboard"]{overflow:hidden}
 body{
   margin:0;min-height:100svh;color:var(--txt);
   background:radial-gradient(ellipse at 50% 32%,#0c2133 0,#03070c 62%);
@@ -264,7 +269,7 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
 
 /* ---------- landscape: gauges as large as height allows, one compact data row ---------- */
 @media (orientation:landscape) and (min-width:600px){
-  :root{--top-h:40px;--nav-h:56px;--landscape-compass-size:62px}
+  :root{--top-h:40px;--nav-h:56px}
   body{padding-left:clamp(14px,2vw,32px);padding-right:clamp(14px,2vw,32px)}
   /* Brand exactly in the middle of the screen, whatever sits either side;
      the record button sits left of centre (red mark), clock far left. */
@@ -272,22 +277,16 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .trip-toggle{height:30px;font-size:12px}
   #dashboard.active{gap:6px}
   .cockpit{gap:10px}
-  .compass-ring{width:var(--landscape-compass-size);height:var(--landscape-compass-size)}
-  /* Compass and microphone share one vertical axis through the middle
-     of the gap between the gauges (JS-measured, so safe-area insets or
-     body padding cannot pull them apart; 50% is the fallback). Both are
-     fixed, so page scroll / Safari toolbar moves cannot separate them.
-     The microphone sits below the compass at 41.8% height and is exactly
-     10% smaller. On other screens it stays in the top bar. */
-  body[data-view="dashboard"] .center-status{
-    position:fixed;z-index:15;left:var(--landscape-axis-x,50%);
-    top:var(--landscape-compass-top,calc(env(safe-area-inset-top) + var(--top-h) + 44px));
-    transform:translate(-50%,-50%);
-  }
+  .compass-ring{width:62px;height:62px}
+  /* Compass stays absolutely positioned inside the cockpit (top centre,
+     see .center-status), exactly as before the alignment change.
+     Microphone on the marked point between the gauges (48.7% / 41.8%),
+     56px = 10% smaller than the 62px compass. On other screens it
+     stays in the top bar. */
   body[data-view="dashboard"] .topbar{grid-template-columns:auto auto minmax(0,1fr) auto auto auto}
   body[data-view="dashboard"] .voice-toggle{
-    position:fixed;z-index:15;left:var(--landscape-axis-x,50%);top:41.8%;transform:translate(-50%,-50%);
-    width:calc(var(--landscape-compass-size)*.9);height:calc(var(--landscape-compass-size)*.9);padding:11px;
+    position:fixed;z-index:15;left:48.7%;top:41.8%;transform:translate(-50%,-50%);
+    width:56px;height:56px;padding:11px;
   }
   #heading{font-size:14px}
   #headingCardinal{font-size:11px}
@@ -349,9 +348,10 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .gauge{max-width:94vw}
   /* Compass right of the tachometer (green mark), clear of the speedometer.
      Fixed like the microphone and driven by the same JS-measured
-     gap-centre variable, so scroll / Safari toolbar moves and safe-area
-     insets cannot pull the two centres off the shared line. Same size
-     variable as the microphone, so the sizes can never drift apart. */
+     gap-centre variable (re-measured on viewport/toolbar changes; page
+     scroll is locked on the dashboard), so the two centres stay on the
+     shared line. Same size variable as the microphone, so the sizes
+     can never drift apart. */
   .center-status{
     position:fixed;z-index:15;left:auto;right:var(--portrait-compass-right,14px);
     top:var(--portrait-gap-center,40.96%);transform:translateY(-50%);
@@ -396,4 +396,136 @@ h1{font-size:clamp(25px,4vw,36px);margin:5px 0}
   .media-control:not(.play){display:none}
   .connection{font-size:10px}
   .readout strong,.info-card strong{font-size:16px}
+}
+
+/* ---------- landscape with Safari URL bar: give the height to the gauges ----------
+   With the toolbar visible the usable height drops to ~320-360px, but the
+   fixed segments (top bar, data tiles, media bar, nav) kept their full
+   height and the gauges shrank to ~110-130px. Below 386px height the
+   segments compact in three steps so the gauges stay large; at full
+   height (390/393px, no URL bar) nothing changes. Compass/microphone
+   keep their positions, only shrink slightly at the smallest heights
+   (microphone stays 90% of the compass). */
+@media (orientation:landscape) and (min-width:600px) and (max-height:385px){
+  :root{--top-h:37px;--nav-h:52px}
+  #dashboard.active{gap:5px;padding-top:4px}
+  /* Never larger than at full height, even though the compact segments
+     would leave room for more. */
+  .gauge{max-width:180px;max-height:180px}
+  .readout,.info-card{padding:4px 11px}
+  .readout strong,.info-card strong{font-size:18px}
+  .media-bar{min-height:46px;padding:4px 13px}
+  .album{width:33px;height:33px;font-size:19px}
+  .media-control{width:34px;height:34px}
+  .media-control.play{width:40px;height:40px}
+  .bottom-nav{padding-top:5px;padding-bottom:5px}
+}
+@media (orientation:landscape) and (min-width:600px) and (max-height:350px){
+  :root{--top-h:35px;--nav-h:48px}
+  .brand{font-size:15px}
+  .trip-toggle{height:28px}
+  .screen-dim-toggle{width:30px;height:30px;font-size:17px}
+  .voice-toggle{width:30px;height:30px;padding:6px}
+  .compass-ring{width:56px;height:56px}
+  body[data-view="dashboard"] .voice-toggle{width:50.4px;height:50.4px;padding:10px}
+  #heading{font-size:13px}
+  #headingCardinal{font-size:10px}
+  .readout,.info-card{padding:3px 10px}
+  .readout>span,.info-card span{font-size:9px}
+  .readout strong,.info-card strong{font-size:17px}
+  .readout strong small{font-size:10px}
+  .media-bar{min-height:42px;padding:3px 12px}
+  .album{width:30px;height:30px;font-size:17px}
+  .track-meta strong{font-size:13px}
+  .track-meta span{font-size:10px}
+  .equalizer{height:24px}
+  .media-control{width:32px;height:32px}
+  .media-control.play{width:36px;height:36px;font-size:14px}
+  .bottom-nav{padding-top:4px;padding-bottom:4px}
+  .bottom-nav button span{font-size:12px}
+}
+@media (orientation:landscape) and (min-width:600px) and (max-height:325px){
+  :root{--top-h:33px;--nav-h:44px}
+  .brand{font-size:14px}
+  .trip-toggle{height:26px;font-size:11px}
+  .screen-dim-toggle{width:28px;height:28px;font-size:16px}
+  .compass-ring{width:52px;height:52px}
+  body[data-view="dashboard"] .voice-toggle{width:46.8px;height:46.8px;padding:9px}
+  #heading{font-size:12px}
+  #dashboard.active{gap:4px}
+  .readout,.info-card{padding:2px 10px}
+  .readout strong,.info-card strong{font-size:16px}
+  .media-bar{min-height:38px;padding:2px 11px}
+  .album{width:27px;height:27px;font-size:15px}
+  .media-control{width:29px;height:29px;font-size:11px}
+  .media-control.play{width:33px;height:33px;font-size:13px}
+  .bottom-nav{padding-top:3px;padding-bottom:3px}
+  .bottom-nav button{font-size:9px}
+  .bottom-nav button span{font-size:11px}
+}
+
+/* Smooth version of the steps above where dvh is available (Safari 15.4+,
+   Bluefy): segment sizes scale continuously with the dynamic viewport
+   height as the URL bar shows/hides, instead of jumping at breakpoints.
+   --d is how far below 386px the height is, so at full height
+   (390/393px) every clamp lands exactly on the original values. */
+@supports (height:100dvh){
+  @media (orientation:landscape) and (min-width:600px){
+    :root{
+      --d:max(0px,calc(386px - 100dvh));
+      --top-h:clamp(33px,calc(40px - var(--d)*.15),40px);
+      --nav-h:clamp(44px,calc(56px - var(--d)*.26),56px);
+      --compass-size:clamp(52px,calc(62px - var(--d)*.2),62px);
+    }
+    .brand{font-size:clamp(14px,calc(16px - var(--d)*.045),16px)}
+    .trip-toggle{height:clamp(26px,calc(30px - var(--d)*.09),30px)}
+    .screen-dim-toggle{
+      width:clamp(28px,calc(34px - var(--d)*.13),34px);
+      height:clamp(28px,calc(34px - var(--d)*.13),34px);
+    }
+    .voice-toggle{
+      width:clamp(30px,calc(38px - var(--d)*.17),38px);
+      height:clamp(30px,calc(38px - var(--d)*.17),38px);
+    }
+    #dashboard.active{gap:clamp(4px,calc(6px - var(--d)*.045),6px);padding-top:clamp(4px,calc(6px - var(--d)*.045),6px)}
+    .compass-ring{width:var(--compass-size);height:var(--compass-size)}
+    body[data-view="dashboard"] .voice-toggle{
+      width:calc(var(--compass-size)*.9);height:calc(var(--compass-size)*.9);
+      padding:clamp(9px,calc(11px - var(--d)*.045),11px);
+    }
+    #heading{font-size:clamp(12px,calc(14px - var(--d)*.045),14px)}
+    #headingCardinal{font-size:clamp(10px,calc(11px - var(--d)*.022),11px)}
+    .readout,.info-card{
+      padding-top:clamp(2px,calc(5px - var(--d)*.065),5px);
+      padding-bottom:clamp(2px,calc(5px - var(--d)*.065),5px);
+    }
+    .readout>span,.info-card span{font-size:clamp(9px,calc(10px - var(--d)*.022),10px)}
+    .readout strong,.info-card strong{font-size:clamp(16px,calc(19px - var(--d)*.065),19px)}
+    .media-bar{
+      min-height:clamp(38px,calc(47px - var(--d)*.2),47px);
+      padding-top:clamp(2px,calc(5px - var(--d)*.065),5px);
+      padding-bottom:clamp(2px,calc(5px - var(--d)*.065),5px);
+    }
+    .album{
+      width:clamp(27px,calc(35px - var(--d)*.17),35px);
+      height:clamp(27px,calc(35px - var(--d)*.17),35px);
+      font-size:clamp(15px,calc(20px - var(--d)*.11),20px);
+    }
+    .track-meta strong{font-size:clamp(13px,calc(14px - var(--d)*.022),14px)}
+    .track-meta span{font-size:clamp(10px,calc(11px - var(--d)*.022),11px)}
+    .equalizer{height:clamp(20px,calc(32px - var(--d)*.25),32px)}
+    .media-control{
+      width:clamp(29px,calc(36px - var(--d)*.15),36px);
+      height:clamp(29px,calc(36px - var(--d)*.15),36px);
+    }
+    .media-control.play{
+      width:clamp(33px,calc(40px - var(--d)*.15),40px);
+      height:clamp(33px,calc(40px - var(--d)*.15),40px);
+    }
+    .bottom-nav{
+      padding-top:clamp(3px,calc(6px - var(--d)*.065),6px);
+      padding-bottom:clamp(3px,calc(6px - var(--d)*.065),6px);
+    }
+    .bottom-nav button span{font-size:clamp(11px,calc(13px - var(--d)*.045),13px)}
+  }
 }

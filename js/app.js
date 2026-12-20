@@ -972,30 +972,24 @@ if(!voice.supported){
 // Exposed for a future LLM/MCP bridge and for automated tests: the same
 // parser + tool registry the microphone button uses.
 window.OBDSmartVoice={parse:parseVoiceCommand,execute:executeVoiceCommand,tools:voiceTools,snapshot:obdSnapshot};
-// Dashboard compass/microphone alignment, measured from the real gauge
+// Portrait compass/microphone alignment, measured from the real gauge
 // boxes and handed to CSS as custom properties (both controls are fixed
-// and share the same variable, so they cannot drift apart):
-// - portrait: microphone (left) and compass (right) share one horizontal
-//   line through the middle of the gap between the gauges;
-// - landscape: compass (top) and microphone (below it) share one vertical
-//   axis through the middle of the gap between the gauges.
+// and share the same variable, so they cannot drift apart): microphone
+// (left) and compass (right) share one horizontal line through the
+// middle of the gap between the gauges. Landscape positioning is pure
+// CSS (compass absolute in the cockpit, microphone on its marked point)
+// and is not driven from here.
 function alignControls(){
  if(document.body.dataset.view!=="dashboard")return;
+ if(!matchMedia("(orientation: portrait)").matches)return;
  const speed=document.querySelector(".speed-card .gauge")?.getBoundingClientRect();
  const rpm=document.querySelector(".rpm-card .gauge")?.getBoundingClientRect();
  const cockpit=document.querySelector(".cockpit")?.getBoundingClientRect();
  if(!speed||!rpm||!cockpit||!speed.height||!rpm.height||!cockpit.height)return;
  const root=document.documentElement.style;
- if(matchMedia("(orientation: portrait)").matches){
-  const gapCenter=(speed.bottom+rpm.top)/2;
-  root.setProperty("--portrait-gap-center",gapCenter+"px");
-  root.setProperty("--portrait-compass-right",Math.max(2,innerWidth-cockpit.right+2)+"px");
- }else if(matchMedia("(orientation: landscape) and (min-width: 600px)").matches){
-  const axisX=(rpm.right+speed.left)/2;
-  const compassH=document.getElementById("compassButton")?.getBoundingClientRect().height||62;
-  root.setProperty("--landscape-axis-x",axisX+"px");
-  root.setProperty("--landscape-compass-top",(cockpit.top+cockpit.height*.04+compassH/2)+"px");
- }
+ const gapCenter=(speed.bottom+rpm.top)/2;
+ root.setProperty("--portrait-gap-center",gapCenter+"px");
+ root.setProperty("--portrait-compass-right",Math.max(2,innerWidth-cockpit.right+2)+"px");
 }
 let alignQueued=false;
 function scheduleAlign(){
