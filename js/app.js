@@ -784,6 +784,7 @@ if(!voice.supported){
 // parser + tool registry the microphone button uses.
 window.OBDSmartVoice={parse:parseVoiceCommand,execute:executeVoiceCommand,tools:voiceTools,snapshot:obdSnapshot};
 function setView(id){
+ document.body.dataset.view=id;
  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===id));
  document.querySelectorAll(".bottom-nav button").forEach(b=>b.classList.toggle("selected",b.dataset.view===id));
  if(id==="diagnostics")renderLive();
