@@ -7,6 +7,11 @@ Aplikaci otevírej přímo v prohlížeči **Bluefy** přes HTTPS GitHub Pages. 
 
 Bluefy musí v dané verzi zpřístupňovat Web Bluetooth API (navigator.bluetooth). Dostupnost API a kvalita BLE spojení závisejí na verzi Bluefy, iOS a konkrétním adaptéru; nelze garantovat absolutní stabilitu.
 
+## Přidání na plochu
+Aplikace má ikonu rychloměru pro domovskou obrazovku (`icons/`, zapojenou v `manifest.json` i v hlavičce stránky).
+- **iPhone (Safari):** otevři adresu aplikace v Safari, klepni na **Sdílet** a zvol **Přidat na plochu**. Na ploše se objeví ikona „OBD SMART“ a aplikace se bude otevírat celoobrazovkově. Pozor: takto přidaná aplikace běží v Safari WebView, ne v Bluefy – pro BLE připojení adaptéru dál používej Bluefy, pokud Safari Web Bluetooth nepodporuje.
+- **Android (Chrome):** otevři adresu aplikace v Chromu, klepni na nabídku ⋮ a zvol **Instalovat aplikaci**, případně **Přidat na plochu**. Ikona se přidá na plochu a aplikace se otevírá jako samostatná (standalone).
+
 ## Funkce
 - Dva kruhové přístroje: rychlost a otáčky.
 - BLE komunikace ELM327 přes Web Bluetooth, automatické hledání GATT write/notify charakteristik.
