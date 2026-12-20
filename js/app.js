@@ -2,6 +2,7 @@ import {BleTransport} from "./bluetooth.js";
 import {PID,hexPid,parsePidResponse,parseSupportedPids,decodeDtc} from "./obd-parser.js";
 import {parseVoiceCommand,VOICE_EXAMPLES} from "./voice-commands.js";
 import {createTrip,addSample,buildCsv,csvFilename,formatElapsed,serializeTrip,deserializeTrip,tripSummary} from "./trip-recorder.js";
+import {nextStationIndex,previousStationIndex,playStationIndex} from "./radio-stations.js";
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const ble=new BleTransport(log);let elm=null,supported=new Set(),values={},pollTimer=null,pollBusy=false,actionBusy=false,pollCycles=0,optionalCursor=0,tempMode=0,consMode=0,currentStation=-1,pageSuspended=document.hidden,lastDataAt=0;
 const averageSamples=[],sampleKeys=Object.keys(PID);
@@ -47,9 +48,12 @@ const stations=[
  {name:"ČRo Dvojka",desc:"Český rozhlas – Dvojka",url:"https://icecast6.play.cz/cro2-128.mp3"},
  {name:"Frekvence 1",desc:"Zábava a hity",url:"https://playerservices.streamtheworld.com/api/livestream-redirect/FREKVENCE1AAC.aac"}
 ],audio=$("radioAudio");
-let radioToken=0,radioTimer=null;
+let radioToken=0,radioTimer=null,radioState="stopped";
+let lastStation=Number.parseInt(localStorage.getItem("obd-smart-last-station")??"",10);
+if(!(lastStation>=0&&lastStation<stations.length))lastStation=-1;
 stations.forEach((s,i)=>{const b=document.createElement("button");b.className="station";const name=document.createElement("strong"),desc=document.createElement("small");name.textContent=s.name;desc.textContent=s.desc;b.append(name,desc);b.addEventListener("click",()=>playStation(i));$("stationGrid").append(b)});
 function radioUi(state){
+ radioState=state;
  const s=currentStation>=0?stations[currentStation]:null;
  document.querySelectorAll(".station").forEach((el,n)=>{
   el.classList.toggle("active",n===currentStation&&state!=="error");
@@ -63,7 +67,9 @@ function radioUi(state){
 }
 async function playStation(i){
  const station=stations[i],token=++radioToken;
- currentStation=i;radioUi("loading");
+ currentStation=i;lastStation=i;
+ try{localStorage.setItem("obd-smart-last-station",String(i))}catch{/* storage unavailable */}
+ radioUi("loading");
  clearTimeout(radioTimer);
  try{
   audio.pause();
@@ -80,6 +86,9 @@ async function playStation(i){
  }catch(error){
   if(token!==radioToken)return;
   clearTimeout(radioTimer);
+  // An AbortError means a newer load/pause interrupted this play() call
+  // (rapid station switching); it is not a stream failure.
+  if(error.name==="AbortError"){radioUi(audio.paused?"paused":"playing");return}
   audio.pause();
   log("Rádio "+station.name+": "+error.message);
   radioUi("error");
@@ -97,18 +106,30 @@ audio.addEventListener("waiting",()=>{if(currentStation>=0&&!audio.paused)radioU
 audio.addEventListener("stalled",()=>{if(currentStation>=0&&!audio.paused)$("radioStatus").textContent="Stream se zadrhává – čekám na data…"});
 audio.addEventListener("error",()=>{
  if(currentStation<0||!audio.getAttribute("src"))return;
+ // While a station is loading, the play() promise / timeout in playStation
+ // reports a genuine failure. An error event arriving then usually belongs
+ // to the load that a rapid station switch just aborted, so it must not
+ // kill the new station or clear its timeout. Only a drop mid-playback is
+ // reported here.
+ if(radioState!=="playing")return;
  clearTimeout(radioTimer);radioUi("error");
  toast("Stream stanice "+stations[currentStation].name+" vypadl. Klepnutím na stanici to zkus znovu.");
 });
 $("mediaPlay").addEventListener("click",()=>{
- if(currentStation<0){toast("Nejprve vyber internetové rádio.");return}
+ // First press with nothing selected starts the remembered (or first)
+ // station instead of asking the driver to go pick one elsewhere.
+ if(currentStation<0){void playStation(playStationIndex(currentStation,lastStation,stations.length));return}
  if(audio.paused){
   if(!audio.getAttribute("src")){void playStation(currentStation);return}
-  audio.play().then(()=>radioUi("playing")).catch(()=>{radioUi("error");toast("Stream se nepodařilo obnovit. Klepni na stanici znovu.")});
+  radioUi("loading");
+  audio.play().then(()=>radioUi("playing")).catch(error=>{
+   if(error.name==="AbortError"){radioUi(audio.paused?"paused":"playing");return}
+   radioUi("error");toast("Stream se nepodařilo obnovit. Klepni na stanici znovu.");
+  });
  }else{audio.pause();radioUi("paused")}
 });
-$("mediaPrev").addEventListener("click",()=>playStation(currentStation<=0?stations.length-1:currentStation-1));
-$("mediaNext").addEventListener("click",()=>playStation((currentStation+1)%stations.length));
+$("mediaPrev").addEventListener("click",()=>playStation(previousStationIndex(currentStation,stations.length)));
+$("mediaNext").addEventListener("click",()=>playStation(nextStationIndex(currentStation,stations.length)));
 function openAppleMusic(query=""){
  stopRadio();
  const q=String(query||"").trim();
@@ -759,7 +780,7 @@ const voiceTools={
   return question;
  },
  play_radio({station}={}){
-  const index=station?stations.findIndex(s=>s.name===station):(currentStation>=0?currentStation:0);
+  const index=station?stations.findIndex(s=>s.name===station):playStationIndex(currentStation,lastStation,stations.length);
   if(index<0)return"Tuhle stanici neznám. Mám Kiss, Evropu 2, Spin, Radiožurnál, Dvojku a Frekvenci 1.";
   setView("dashboard");
   void playStation(index);
@@ -771,12 +792,12 @@ const voiceTools={
   return"Rádio vypnuto.";
  },
  next_station(){
-  const index=currentStation<0?0:(currentStation+1)%stations.length;
+  const index=nextStationIndex(currentStation,stations.length);
   void playStation(index);
   return`Další stanice: ${stations[index].name}.`;
  },
  previous_station(){
-  const index=currentStation<=0?stations.length-1:currentStation-1;
+  const index=previousStationIndex(currentStation,stations.length);
   void playStation(index);
   return`Předchozí stanice: ${stations[index].name}.`;
  },

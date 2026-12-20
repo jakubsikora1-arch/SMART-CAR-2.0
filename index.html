@@ -55,7 +55,7 @@
     </section>
     <section id="radio" class="view"><div class="page-heading"><div class="eyebrow">AUDIO STREAMING</div><h1>Internetové rádio</h1></div>
       <div class="radio-now"><div class="radio-icon">◉</div><div><span>NYNÍ VYBRÁNO</span><strong id="radioCurrent">Vyber stanici</strong><small id="radioStatus">Internetový stream</small></div><button id="radioStop" class="outline">Zastavit</button></div>
-      <div class="station-grid" id="stationGrid"></div><audio id="radioAudio" preload="none" playsinline></audio>
+      <div class="station-grid" id="stationGrid"></div>
       <p class="hint">Dostupnost streamů závisí na vysílateli a připojení. Některé stanice mohou omezovat přímé přehrávání mimo svůj webový přehrávač.</p>
     </section>
     <section id="music" class="view"><div class="page-heading"><div class="eyebrow">APPLE MUSIC</div><h1>Hudba</h1></div>
@@ -100,5 +100,10 @@
       </div>
     </div>
   </div>
+  <!-- The audio element must live outside the switchable views: on iOS
+       Safari a media element inside a display:none view does not load a
+       new stream, which broke the dashboard prev/next buttons while the
+       same buttons worked in the (visible) Radio section. -->
+  <audio id="radioAudio" preload="none" playsinline></audio>
   <div id="toast" role="status" aria-live="polite"></div><script type="module" src="./js/app.js"></script>
 </body></html>
