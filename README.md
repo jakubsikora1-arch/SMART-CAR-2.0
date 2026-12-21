@@ -1,5 +1,7 @@
 # OBD SMART – Car Infotainment
 
+> **Zmrazeno (2026-12-21).** Vývoj pokračuje v nativní iPhone aplikaci OBD Native (repo `smart-car-companion`). Tahle PWA zůstává jako záloha do ověření nativní aplikace v autě, poté bude repo archivováno. Nové funkce se sem nepřidávají.
+
 Responzivní PWA pro iPhone 16 a menší tablet. Primární zobrazení na šířku, po otočení telefonu portrait rozložení.
 
 ## Provoz na iPhonu
